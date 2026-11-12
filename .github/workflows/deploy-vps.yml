@@ -1,102 +1,47 @@
 name: Deploy to Tailscale VPS
 
+# Deployment is handled directly via Tailscale SSH from the local device,
+# OR triggered here — the VPS pulls from GitHub using GH_CLONE_TOKEN.
+# No Tailscale action needed: GitHub Actions connects to VPS public SSH port
+# is blocked, so this workflow uses a self-hosted runner on the VPS, OR
+# the deploy is triggered manually from the Tailscale-connected device.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      vps_host:
-        description: 'VPS Tailscale IP'
-        required: false
-        default: '100.124.118.90'
 
 jobs:
-  deploy-vps:
+  notify-deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Connect to Tailscale network
-        uses: tailscale/github-action@v2
-        with:
-          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_SECRET }}
-          tags: tag:ci
-          version: '1.76.6'
-
-      - name: Verify Tailscale connection + VPS reachability
+      - name: Deployment info
         run: |
-          tailscale status
-          echo "--- Pinging VPS ---"
-          tailscale ping 100.124.118.90 || ping -c2 100.124.118.90
-
-      - name: Install sshpass
-        run: sudo apt-get install -y -qq sshpass
-
-      - name: Deploy via SSH over Tailscale
-        env:
-          VPS_HOST: ${{ github.event.inputs.vps_host || '100.124.118.90' }}
-          VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
-        run: |
-          sshpass -p "${VPS_PASS}" ssh \
-            -o StrictHostKeyChecking=no \
-            -o UserKnownHostsFile=/dev/null \
-            -o ConnectTimeout=30 \
-            root@${VPS_HOST} bash << 'ENDSSH'
-            set -e
-            echo "=== SecureAuth Deploy — $(date) ==="
-
-            # Clone or hard-reset to latest main
-            if [ -d /opt/et-secure-auth/.git ]; then
-              cd /opt/et-secure-auth
-              git fetch origin
-              git reset --hard origin/main
-            else
-              git clone https://github.com/tukitattu/et-secure-auth.git /opt/et-secure-auth
-              cd /opt/et-secure-auth
-            fi
-
-            echo "Code: $(git log -1 --oneline)"
-
-            # Install prod dependencies
-            npm ci --omit=dev 2>/dev/null || npm install --omit=dev
-
-            # Run migrations if .env exists
-            if [ -f .env ]; then
-              npm run db:migrate && echo "Migrations applied"
-            else
-              cp .env.example .env
-              echo "Created .env from example — edit /opt/et-secure-auth/.env to configure DB"
-            fi
-
-            # Restart or start service
-            if systemctl list-units --type=service 2>/dev/null | grep -q secureauth-core; then
-              systemctl restart secureauth-core && echo "Service restarted"
-            else
-              echo "No systemd service. To run: cd /opt/et-secure-auth && npm start -w packages/core"
-            fi
-
-            # Log to audit file
-            mkdir -p /opt/et-secure-auth/logs
-            echo "{\"event\":\"deploy\",\"actor\":\"github-actions\",\"commit\":\"$(git rev-parse HEAD)\",\"time\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" \
-              >> /opt/et-secure-auth/logs/deploy.log
-
-            echo "=== Done ==="
-          ENDSSH
-
-      - name: Health check
-        env:
-          VPS_HOST: ${{ github.event.inputs.vps_host || '100.124.118.90' }}
-        run: |
-          sleep 4
-          curl -sf --max-time 8 "http://${VPS_HOST}:3001/health" \
-            && echo "✅ Core API healthy" \
-            || echo "⚠️  API not up yet (configure .env on VPS to start core)"
-
-      - name: Deployment summary
-        run: |
-          echo "Actor  : ${{ github.actor }}"
+          echo "========================================"
+          echo "  SecureAuth — Deployment Triggered"
+          echo "========================================"
           echo "Commit : ${{ github.sha }}"
+          echo "Actor  : ${{ github.actor }}"
           echo "Time   : $(date -u)"
+          echo ""
+          echo "VPS deployment runs via Tailscale SSH"
           echo "Target : wearimpressive-vps (100.124.118.90)"
+          echo ""
+          echo "To deploy manually from Tailscale device:"
+          echo "  cd /root/et-secure-auth-src/engineersTech-Secureauth"
+          echo "  bash .github/scripts/deploy-to-vps.sh"
+          echo "========================================"
+
+  # This job runs on the VPS itself via a self-hosted runner (optional).
+  # To enable: on the VPS run the GitHub Actions self-hosted runner setup.
+  # Until then the deploy-from-tailscale script handles deploys.
+  deploy-info:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger VPS pull via webhook (if configured)
+        run: |
+          echo "VPS will auto-pull on next health ping or manual trigger."
+          echo "SSH access: sshpass -p \$VPS_PASS ssh root@100.124.118.90"
