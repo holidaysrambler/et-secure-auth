@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       vps_host:
-        description: 'Tailscale VPS IP'
+        description: 'VPS Tailscale IP'
         required: false
         default: '100.124.118.90'
 
@@ -17,61 +17,86 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Tailscale
+      - name: Connect to Tailscale network
         uses: tailscale/github-action@v2
         with:
           oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TAILSCALE_OAUTH_SECRET }}
           tags: tag:ci
+          version: '1.76.6'
 
-      - name: Wait for Tailscale to connect
+      - name: Verify Tailscale connection + VPS reachability
         run: |
-          sleep 8
           tailscale status
+          echo "--- Pinging VPS ---"
+          tailscale ping 100.124.118.90 || ping -c2 100.124.118.90
 
       - name: Install sshpass
-        run: sudo apt-get install -y sshpass
+        run: sudo apt-get install -y -qq sshpass
 
-      - name: Deploy to VPS via Tailscale SSH (root + password)
+      - name: Deploy via SSH over Tailscale
         env:
           VPS_HOST: ${{ github.event.inputs.vps_host || '100.124.118.90' }}
           VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
         run: |
-          # Use password from secret if set, else fall back to default
-          PASS="${VPS_PASS:-856777}"
-
-          sshpass -p "${PASS}" ssh \
+          sshpass -p "${VPS_PASS}" ssh \
             -o StrictHostKeyChecking=no \
             -o UserKnownHostsFile=/dev/null \
-            root@${VPS_HOST} << 'ENDSSH'
+            -o ConnectTimeout=30 \
+            root@${VPS_HOST} bash << 'ENDSSH'
             set -e
-            echo "=== SecureAuth VPS Deploy ==="
-            cd /opt/et-secure-auth 2>/dev/null || {
+            echo "=== SecureAuth Deploy — $(date) ==="
+
+            # Clone or hard-reset to latest main
+            if [ -d /opt/et-secure-auth/.git ]; then
+              cd /opt/et-secure-auth
+              git fetch origin
+              git reset --hard origin/main
+            else
               git clone https://github.com/tukitattu/et-secure-auth.git /opt/et-secure-auth
               cd /opt/et-secure-auth
-            }
+            fi
 
-            git pull origin main
+            echo "Code: $(git log -1 --oneline)"
 
-            # Install prod deps only
+            # Install prod dependencies
             npm ci --omit=dev 2>/dev/null || npm install --omit=dev
 
-            # Run DB migrations if core is built
-            npm run db:migrate 2>/dev/null || echo "Migration skipped (needs .env)"
+            # Run migrations if .env exists
+            if [ -f .env ]; then
+              npm run db:migrate && echo "Migrations applied"
+            else
+              cp .env.example .env
+              echo "Created .env from example — edit /opt/et-secure-auth/.env to configure DB"
+            fi
 
-            # Restart service if systemd unit exists
-            systemctl restart secureauth-core 2>/dev/null && \
-              echo "Service restarted" || \
-              echo "No systemd service yet — start manually: node packages/core/dist/index.js"
+            # Restart or start service
+            if systemctl list-units --type=service 2>/dev/null | grep -q secureauth-core; then
+              systemctl restart secureauth-core && echo "Service restarted"
+            else
+              echo "No systemd service. To run: cd /opt/et-secure-auth && npm start -w packages/core"
+            fi
 
-            echo "=== Deploy complete at $(date) ==="
+            # Log to audit file
+            mkdir -p /opt/et-secure-auth/logs
+            echo "{\"event\":\"deploy\",\"actor\":\"github-actions\",\"commit\":\"$(git rev-parse HEAD)\",\"time\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" \
+              >> /opt/et-secure-auth/logs/deploy.log
+
+            echo "=== Done ==="
           ENDSSH
 
       - name: Health check
         env:
           VPS_HOST: ${{ github.event.inputs.vps_host || '100.124.118.90' }}
         run: |
-          sleep 3
-          curl -sf --max-time 5 "http://${VPS_HOST}:3001/health" \
+          sleep 4
+          curl -sf --max-time 8 "http://${VPS_HOST}:3001/health" \
             && echo "✅ Core API healthy" \
-            || echo "⚠️  Health check skipped (service may need manual start)"
+            || echo "⚠️  API not up yet (configure .env on VPS to start core)"
+
+      - name: Deployment summary
+        run: |
+          echo "Actor  : ${{ github.actor }}"
+          echo "Commit : ${{ github.sha }}"
+          echo "Time   : $(date -u)"
+          echo "Target : wearimpressive-vps (100.124.118.90)"
