@@ -1,0 +1,21 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { SignInPage } from './pages/SignIn.js';
+import { SignUpPage } from './pages/SignUp.js';
+import { MfaPage } from './pages/Mfa.js';
+import { ForgotPasswordPage } from './pages/ForgotPassword.js';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/sign-in"        element={<SignInPage />} />
+        <Route path="/sign-up"        element={<SignUpPage />} />
+        <Route path="/mfa"            element={<MfaPage />} />
+        <Route path="/forgot-password"element={<ForgotPasswordPage />} />
+        <Route path="*"               element={<Navigate to="/sign-in" replace />} />
+      </Routes>
+    </BrowserRouter>
+  </React.StrictMode>,
+);

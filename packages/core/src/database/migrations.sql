@@ -1,0 +1,355 @@
+-- ============================================================
+-- SecureAuth — PostgreSQL Migration
+-- Inspired by Logto's schema design
+-- Run once to initialize the database
+-- ============================================================
+
+-- Enable UUID generation
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- ── Users ────────────────────────────────────────────────────
+CREATE TABLE users (
+  id                        VARCHAR(21)   PRIMARY KEY,
+  username                  VARCHAR(128)  UNIQUE,
+  primary_email             VARCHAR(256)  UNIQUE,
+  primary_phone             VARCHAR(32)   UNIQUE,
+  password_encrypted        TEXT,
+  password_encryption_method VARCHAR(32) DEFAULT 'Argon2id',
+  name                      VARCHAR(256),
+  avatar                    TEXT,
+  role_names                TEXT[]        NOT NULL DEFAULT '{}',
+  custom_data               JSONB         NOT NULL DEFAULT '{}',
+  identities                JSONB         NOT NULL DEFAULT '{}',
+  last_sign_in_at           TIMESTAMPTZ,
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  status                    VARCHAR(16)   NOT NULL DEFAULT 'active'
+                            CHECK (status IN ('active','suspended','pending')),
+  is_suspended              BOOLEAN       NOT NULL DEFAULT FALSE,
+  mfa_verified_at           TIMESTAMPTZ
+);
+
+CREATE INDEX idx_users_email   ON users(primary_email) WHERE primary_email IS NOT NULL;
+CREATE INDEX idx_users_phone   ON users(primary_phone) WHERE primary_phone IS NOT NULL;
+CREATE INDEX idx_users_status  ON users(status);
+
+-- ── Applications (OAuth2 clients) ───────────────────────────
+CREATE TABLE applications (
+  id                     VARCHAR(21)   PRIMARY KEY,   -- client_id
+  secret                 VARCHAR(64)   NOT NULL,       -- client_secret hash
+  name                   VARCHAR(256)  NOT NULL,
+  description            TEXT,
+  type                   VARCHAR(32)   NOT NULL
+                         CHECK (type IN ('SPA','Traditional','Native','MachineToMachine')),
+  oidc_client_metadata   JSONB         NOT NULL DEFAULT '{}',
+  custom_client_metadata JSONB         NOT NULL DEFAULT '{}',
+  created_at             TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ── API Resources ────────────────────────────────────────────
+CREATE TABLE api_resources (
+  id                VARCHAR(21)   PRIMARY KEY,
+  name              VARCHAR(256)  NOT NULL,
+  indicator         TEXT          NOT NULL UNIQUE,
+  access_token_ttl  INT           NOT NULL DEFAULT 3600,
+  is_default        BOOLEAN       NOT NULL DEFAULT FALSE,
+  created_at        TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- Only one default allowed
+CREATE UNIQUE INDEX idx_api_resources_default ON api_resources(is_default) WHERE is_default = TRUE;
+
+-- ── Scopes (Permissions) ─────────────────────────────────────
+CREATE TABLE scopes (
+  id          VARCHAR(21)  PRIMARY KEY,
+  resource_id VARCHAR(21)  NOT NULL REFERENCES api_resources(id) ON DELETE CASCADE,
+  name        VARCHAR(256) NOT NULL,
+  description TEXT,
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  UNIQUE(resource_id, name)
+);
+
+-- ── Roles ────────────────────────────────────────────────────
+CREATE TABLE roles (
+  id          VARCHAR(21)  PRIMARY KEY,
+  name        VARCHAR(256) NOT NULL UNIQUE,
+  description TEXT,
+  type        VARCHAR(32)  NOT NULL DEFAULT 'User'
+              CHECK (type IN ('User','MachineToMachine')),
+  is_default  BOOLEAN      NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE role_scopes (
+  role_id    VARCHAR(21)  NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  scope_id   VARCHAR(21)  NOT NULL REFERENCES scopes(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (role_id, scope_id)
+);
+
+CREATE TABLE user_roles (
+  user_id    VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id    VARCHAR(21)  NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, role_id)
+);
+
+-- ── Organizations ─────────────────────────────────────────────
+CREATE TABLE organizations (
+  id          VARCHAR(21)  PRIMARY KEY,
+  name        VARCHAR(256) NOT NULL,
+  description TEXT,
+  custom_data JSONB        NOT NULL DEFAULT '{}',
+  mfa_policy  VARCHAR(16)  NOT NULL DEFAULT 'optional'
+              CHECK (mfa_policy IN ('optional','mandatory','adaptive')),
+  require_mfa BOOLEAN      NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE organization_roles (
+  id              VARCHAR(21)  PRIMARY KEY,
+  organization_id VARCHAR(21)  NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name            VARCHAR(256) NOT NULL,
+  description     TEXT,
+  type            VARCHAR(32)  NOT NULL DEFAULT 'User'
+                  CHECK (type IN ('User','MachineToMachine')),
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  UNIQUE(organization_id, name)
+);
+
+CREATE TABLE organization_members (
+  organization_id VARCHAR(21)  NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id         VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (organization_id, user_id)
+);
+
+CREATE TABLE organization_member_roles (
+  organization_id VARCHAR(21)  NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id         VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id         VARCHAR(21)  NOT NULL REFERENCES organization_roles(id) ON DELETE CASCADE,
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (organization_id, user_id, role_id)
+);
+
+CREATE TABLE organization_scopes (
+  id          VARCHAR(21)  PRIMARY KEY,
+  name        VARCHAR(256) NOT NULL UNIQUE,
+  description TEXT,
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE organization_role_scopes (
+  organization_role_id VARCHAR(21)  NOT NULL REFERENCES organization_roles(id) ON DELETE CASCADE,
+  scope_id             VARCHAR(21)  NOT NULL REFERENCES organization_scopes(id) ON DELETE CASCADE,
+  created_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (organization_role_id, scope_id)
+);
+
+-- ── MFA Factors ───────────────────────────────────────────────
+CREATE TABLE mfa_factors (
+  id                      VARCHAR(21)  PRIMARY KEY,
+  user_id                 VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type                    VARCHAR(16)  NOT NULL
+                          CHECK (type IN ('Totp','WebAuthn','BackupCode')),
+  created_at              TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at              TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  -- TOTP
+  totp_secret             TEXT,              -- AES-256-GCM encrypted base32 secret
+  -- WebAuthn
+  webauthn_credential_id  TEXT,              -- base64url
+  webauthn_public_key     TEXT,              -- COSE key, base64
+  webauthn_counter        BIGINT,
+  webauthn_transports     TEXT[],
+  webauthn_aaguid         VARCHAR(36),
+  -- BackupCode (array of Argon2id hashed codes)
+  backup_codes            TEXT[]
+);
+
+CREATE INDEX idx_mfa_factors_user ON mfa_factors(user_id);
+-- Enforce one TOTP per user
+CREATE UNIQUE INDEX idx_mfa_factors_totp ON mfa_factors(user_id) WHERE type = 'Totp';
+
+-- ── Verification Records ─────────────────────────────────────
+CREATE TABLE verification_records (
+  id           VARCHAR(21)  PRIMARY KEY,
+  user_id      VARCHAR(21)  REFERENCES users(id) ON DELETE SET NULL,
+  type         VARCHAR(32)  NOT NULL,
+  status       VARCHAR(16)  NOT NULL DEFAULT 'pending'
+               CHECK (status IN ('pending','verified','expired')),
+  identifier   VARCHAR(256),
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  expires_at   TIMESTAMPTZ  NOT NULL,
+  verified_at  TIMESTAMPTZ
+);
+
+CREATE INDEX idx_verification_records_user   ON verification_records(user_id);
+CREATE INDEX idx_verification_records_expires ON verification_records(expires_at);
+
+-- ── Sign-in Experience ────────────────────────────────────────
+CREATE TABLE sign_in_experience (
+  id           VARCHAR(16)  PRIMARY KEY DEFAULT 'default',
+  color        JSONB        NOT NULL DEFAULT '{"primaryColor":"#6139F5","isDarkModeEnabled":false,"darkPrimaryColor":"#7958FF"}',
+  branding     JSONB        NOT NULL DEFAULT '{}',
+  language_info JSONB       NOT NULL DEFAULT '{"autoDetect":true,"fallbackLanguage":"en"}',
+  terms_of_use_url TEXT,
+  privacy_policy_url TEXT,
+  sign_in      JSONB        NOT NULL DEFAULT '{"methods":[]}',
+  sign_up      JSONB        NOT NULL DEFAULT '{"identifiers":["email"],"password":true,"verify":true}',
+  social_sign_in_connector_targets TEXT[] NOT NULL DEFAULT '{}',
+  mfa          JSONB        NOT NULL DEFAULT '{"factors":["Totp","WebAuthn","BackupCode"],"policy":"optional"}',
+  password_policy JSONB     NOT NULL DEFAULT '{"minLength":8,"minCharacterTypes":2,"rejectUserInfo":true,"rejectCommonPasswords":true}'
+);
+
+INSERT INTO sign_in_experience (id) VALUES ('default') ON CONFLICT DO NOTHING;
+
+-- ── Connectors ───────────────────────────────────────────────
+CREATE TABLE connectors (
+  id           VARCHAR(21)  PRIMARY KEY,
+  connector_id VARCHAR(128) NOT NULL,
+  name         VARCHAR(256) NOT NULL,
+  description  TEXT,
+  type         VARCHAR(16)  NOT NULL CHECK (type IN ('Social','Email','Sms')),
+  config       JSONB        NOT NULL DEFAULT '{}',  -- encrypted config
+  metadata     JSONB        NOT NULL DEFAULT '{}',
+  sync_profile BOOLEAN      NOT NULL DEFAULT FALSE,
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- ── Audit Logs ───────────────────────────────────────────────
+CREATE TABLE audit_logs (
+  id             VARCHAR(21)  PRIMARY KEY,
+  interaction_id VARCHAR(21),
+  key            VARCHAR(256) NOT NULL,
+  payload        JSONB        NOT NULL DEFAULT '{}',
+  created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  user_id        VARCHAR(21)  REFERENCES users(id) ON DELETE SET NULL,
+  application_id VARCHAR(21)  REFERENCES applications(id) ON DELETE SET NULL,
+  session_id     VARCHAR(64),
+  ip             INET,
+  user_agent     TEXT,
+  result         VARCHAR(16)  NOT NULL DEFAULT 'Success'
+                 CHECK (result IN ('Success','Error'))
+);
+
+CREATE INDEX idx_audit_logs_user    ON audit_logs(user_id);
+CREATE INDEX idx_audit_logs_key     ON audit_logs(key);
+CREATE INDEX idx_audit_logs_created ON audit_logs(created_at DESC);
+-- Auto-partition or purge after 90 days via scheduled job
+
+-- ── Seed: system roles & scopes ──────────────────────────────
+-- Management API resource
+INSERT INTO api_resources (id, name, indicator, is_default)
+VALUES ('management-api', 'SecureAuth Management API', 'https://api.secureauth.internal', FALSE);
+
+-- System scopes
+INSERT INTO scopes (id, resource_id, name, description) VALUES
+  ('sc-read-users',   'management-api', 'read:users',         'Read user data'),
+  ('sc-manage-users', 'management-api', 'manage:users',       'Create/update/delete users'),
+  ('sc-read-roles',   'management-api', 'read:roles',         'Read roles and permissions'),
+  ('sc-manage-roles', 'management-api', 'manage:roles',       'Manage roles and permissions'),
+  ('sc-read-logs',    'management-api', 'read:logs',          'Read audit logs'),
+  ('sc-manage-orgs',  'management-api', 'manage:organizations','Manage organizations');
+
+-- System roles
+INSERT INTO roles (id, name, description, type, is_default) VALUES
+  ('role-admin',     'admin',     'Full access to all resources',       'User', FALSE),
+  ('role-developer', 'developer', 'Developer access — APIs and logs',   'User', FALSE),
+  ('role-viewer',    'viewer',    'Read-only access',                   'User', TRUE);
+
+-- Role-scope bindings
+INSERT INTO role_scopes (role_id, scope_id) VALUES
+  ('role-admin',     'sc-read-users'),
+  ('role-admin',     'sc-manage-users'),
+  ('role-admin',     'sc-read-roles'),
+  ('role-admin',     'sc-manage-roles'),
+  ('role-admin',     'sc-read-logs'),
+  ('role-admin',     'sc-manage-orgs'),
+  ('role-developer', 'sc-read-users'),
+  ('role-developer', 'sc-read-roles'),
+  ('role-developer', 'sc-read-logs'),
+  ('role-viewer',    'sc-read-users'),
+  ('role-viewer',    'sc-read-roles');
+
+-- ── OIDC Grants (node-oidc-provider adapter) ─────────────────
+CREATE TABLE IF NOT EXISTS oidc_grants (
+  id         TEXT         PRIMARY KEY,
+  type       VARCHAR(64)  NOT NULL,
+  payload    JSONB        NOT NULL DEFAULT '{}',
+  expires_at TIMESTAMPTZ  NOT NULL,
+  consumed   BOOLEAN      NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_oidc_grants_expires ON oidc_grants(expires_at);
+CREATE INDEX IF NOT EXISTS idx_oidc_grants_type    ON oidc_grants(type);
+-- Cleanup job: DELETE FROM oidc_grants WHERE expires_at < NOW();
+
+-- ── Verification Codes (email/SMS OTP) ───────────────────────
+CREATE TABLE IF NOT EXISTS verification_codes (
+  id          VARCHAR(21)  PRIMARY KEY,
+  user_id     VARCHAR(21)  REFERENCES users(id) ON DELETE CASCADE,
+  identifier  VARCHAR(256) NOT NULL,  -- email or phone
+  type        VARCHAR(16)  NOT NULL CHECK (type IN ('Email','Sms')),
+  code        VARCHAR(10)  NOT NULL,  -- 6-digit OTP (hashed)
+  attempts    INT          NOT NULL DEFAULT 0,
+  max_attempts INT         NOT NULL DEFAULT 5,
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  expires_at  TIMESTAMPTZ  NOT NULL,
+  verified_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_verification_codes_identifier ON verification_codes(identifier);
+CREATE INDEX IF NOT EXISTS idx_verification_codes_expires    ON verification_codes(expires_at);
+
+-- ── Sign-in Sessions (interaction state) ────────────────────
+CREATE TABLE IF NOT EXISTS sign_in_sessions (
+  id              VARCHAR(21)   PRIMARY KEY,
+  interaction_uid VARCHAR(64)   NOT NULL UNIQUE,
+  user_id         VARCHAR(21)   REFERENCES users(id) ON DELETE SET NULL,
+  application_id  VARCHAR(21)   REFERENCES applications(id) ON DELETE SET NULL,
+  state           JSONB         NOT NULL DEFAULT '{}',
+  verified_factors TEXT[]       NOT NULL DEFAULT '{}',
+  ip              INET,
+  user_agent      TEXT,
+  created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  expires_at      TIMESTAMPTZ   NOT NULL,
+  completed_at    TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_sign_in_sessions_uid     ON sign_in_sessions(interaction_uid);
+CREATE INDEX IF NOT EXISTS idx_sign_in_sessions_expires ON sign_in_sessions(expires_at);
+
+
+-- ── SecureAuth admin device authentication ───────────────────
+CREATE TABLE IF NOT EXISTS admin_devices (
+  id           VARCHAR(21) PRIMARY KEY,
+  device_hash  VARCHAR(64) NOT NULL UNIQUE,
+  label        VARCHAR(256),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  revoked_at   TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS admin_otp_challenges (
+  id           VARCHAR(21) PRIMARY KEY,
+  device_hash  VARCHAR(64) NOT NULL,
+  code_hash    VARCHAR(64) NOT NULL,
+  attempts     INT NOT NULL DEFAULT 0,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at   TIMESTAMPTZ NOT NULL,
+  consumed_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_admin_otp_device ON admin_otp_challenges(device_hash, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  id           VARCHAR(21) PRIMARY KEY,
+  token_hash   VARCHAR(64) NOT NULL UNIQUE,
+  device_hash  VARCHAR(64) NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at   TIMESTAMPTZ NOT NULL,
+  revoked_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_token ON admin_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiry ON admin_sessions(expires_at);

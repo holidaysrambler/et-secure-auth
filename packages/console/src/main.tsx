@@ -1,0 +1,30 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Layout } from './components/Layout.js';
+import { DashboardPage } from './pages/Dashboard.js';
+import { UsersPage } from './pages/Users.js';
+import { RolesPage } from './pages/Roles.js';
+import { ApplicationsPage } from './pages/Applications.js';
+import { OrganizationsPage } from './pages/Organizations.js';
+import { AuditLogPage } from './pages/AuditLog.js';
+import { AdminLoginPage } from './pages/AdminLogin.js';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<AdminLoginPage />} />
+        <Route element={<Layout />}>
+          <Route index element={<Navigate to="/dashboard" replace />} />
+          <Route path="/dashboard"      element={<DashboardPage />} />
+          <Route path="/users"          element={<UsersPage />} />
+          <Route path="/roles"          element={<RolesPage />} />
+          <Route path="/applications"   element={<ApplicationsPage />} />
+          <Route path="/organizations"  element={<OrganizationsPage />} />
+          <Route path="/logs"           element={<AuditLogPage />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  </React.StrictMode>,
+);

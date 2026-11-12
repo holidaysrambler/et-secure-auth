@@ -1,0 +1,37 @@
+{
+  "name": "engineerstech-secureauth-desktop",
+  "version": "1.0.0",
+  "description": "SecureAuth Desktop — MFA/2FA Identity Platform",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "dev": "tsc -p tsconfig.json && electron dist/main.js",
+    "build": "tsc -p tsconfig.json",
+    "dist": "npm run build && electron-builder --win --x64",
+    "dist:linux": "npm run build && electron-builder --linux --x64"
+  },
+  "devDependencies": {
+    "typescript": "5.4.5",
+    "electron": "31.7.6",
+    "electron-builder": "24.13.3",
+    "@types/node": "20.12.7"
+  },
+  "build": {
+    "appId": "com.engineerstech.secureauth",
+    "productName": "SecureAuth",
+    "copyright": "engineersTech",
+    "directories": { "output": "../dist-electron" },
+    "files": ["dist/**/*", "assets/**/*"],
+    "extraResources": [
+      { "from": "../packages/core", "to": "app/packages/core", "filter": ["dist/**", "package.json"] },
+      { "from": "../packages/ui/dist", "to": "app/packages/ui/dist" },
+      { "from": "../packages/console/dist", "to": "app/packages/console/dist" },
+      { "from": "../node_modules", "to": "app/node_modules", "filter": ["**/*"] },
+      { "from": "../.env.example", "to": ".env.example" }
+    ],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "requestedExecutionLevel": "asInvoker" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "SecureAuth" },
+    "mac": { "target": "dmg", "category": "public.app-category.developer-tools" },
+    "linux": { "target": "AppImage", "category": "Security" }
+  }
+}

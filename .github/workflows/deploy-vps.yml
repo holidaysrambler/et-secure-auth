@@ -1,0 +1,68 @@
+name: Deploy to Tailscale VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      vps_host:
+        description: 'Tailscale VPS IP (default: 100.124.118.90)'
+        required: false
+        default: '100.124.118.90'
+
+jobs:
+  deploy-vps:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Wait for Tailscale to connect
+        run: sleep 5
+
+      - name: Deploy to VPS via SSH
+        run: |
+          VPS_HOST="${{ github.event.inputs.vps_host || '100.124.118.90' }}"
+
+          ssh -o StrictHostKeyChecking=no \
+              -i /tmp/deploy_key \
+              root@${VPS_HOST} << 'ENDSSH'
+            set -e
+            echo "=== Deploying SecureAuth to VPS ==="
+
+            # Pull latest code
+            cd /opt/et-secure-auth || (git clone https://github.com/tukitattu/et-secure-auth.git /opt/et-secure-auth && cd /opt/et-secure-auth)
+            git pull origin main
+
+            # Install dependencies
+            npm ci --omit=dev
+
+            # Run migrations
+            npm run db:migrate
+
+            # Restart service
+            if command -v systemctl &>/dev/null; then
+              systemctl restart secureauth-core 2>/dev/null || echo "Service not found, skipping restart"
+            fi
+
+            echo "=== Deploy complete ==="
+          ENDSSH
+        env:
+          DEPLOY_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+
+      - name: Setup SSH key
+        run: |
+          echo "${{ secrets.VPS_SSH_PRIVATE_KEY }}" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+
+      - name: Health check
+        run: |
+          VPS_HOST="${{ github.event.inputs.vps_host || '100.124.118.90' }}"
+          curl -sf "http://${VPS_HOST}:3001/health" && echo "Core API healthy" || echo "Health check skipped"

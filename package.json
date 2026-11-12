@@ -1,0 +1,33 @@
+{
+  "name": "engineerstech-secureauth",
+  "version": "1.0.0",
+  "description": "engineersTech SecureAuth — Custom MFA/2FA platform inspired by Logto. OIDC + RBAC + multi-tenant + multi-device.",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n core,ui,console -c blue,green,yellow \"npm run dev -w packages/core\" \"npm run dev -w packages/ui\" \"npm run dev -w packages/console\"",
+    "build": "npm run build -w packages/schemas && npm run build -w packages/shared && npm run build -w packages/core && npm run build -w packages/ui && npm run build -w packages/console",
+    "db:migrate": "npm run migrate -w packages/core",
+    "db:seed": "npm run seed -w packages/core",
+    "setup": "npm install && npm run db:migrate",
+    "lint": "eslint packages/**/src/**/*.ts --ext .ts"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@typescript-eslint/eslint-plugin": "7.8.0",
+    "@typescript-eslint/parser": "7.8.0",
+    "concurrently": "8.2.2",
+    "electron": "^31.7.6",
+    "electron-builder": "^24.13.3",
+    "eslint": "8.57.0",
+    "typescript": "5.4.5"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

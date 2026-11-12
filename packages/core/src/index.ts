@@ -1,0 +1,184 @@
+/**
+ * SecureAuth — Core Service Entry Point  v1.0.0
+ *
+ * Port 3001 — OIDC + Management API + Experience API
+ * Port 3002 — Admin Console (static, served separately)
+ *
+ * Route map:
+ *   /health                          — Health check
+ *   /oidc/*                          — OpenID Connect (node-oidc-provider)
+ *   /api/users/*                     — User Management
+ *   /api/applications/*              — OAuth Clients
+ *   /api/roles/*                     — Roles & Role-Scope bindings
+ *   /api/resources/*                 — API Resources & Scopes
+ *   /api/organizations/*             — Multi-tenant Orgs
+ *   /api/logs/*                      — Audit Logs
+ *   /api/experience/sign-in/*        — Sign-in / Sign-up interaction
+ *   /api/experience/mfa/*            — MFA enrollment & verification
+ */
+import 'express-async-errors';
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import { json } from 'express';
+import rateLimit from 'express-rate-limit';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+
+import { oidcProvider } from './oidc/provider.js';
+import { usersRouter } from './routes/users.js';
+import { applicationsRouter } from './routes/applications.js';
+import { rolesRouter, resourcesRouter } from './routes/roles.js';
+import { organizationsRouter } from './routes/organizations.js';
+import { auditLogRouter } from './routes/auditLog.js';
+import { signInRouter } from './routes/signIn.js';
+import { mfaRouter } from './routes/mfa.js';
+import { adminAuthRouter } from './routes/adminAuth.js';
+
+const app = express();
+const PORT = parseInt(process.env['PORT'] ?? '3000', 10);
+
+// ── Trust Proxy ───────────────────────────────────────────────
+if (process.env['TRUST_PROXY_HEADER'] === '1') {
+  app.set('trust proxy', 1);
+}
+
+// ── Security Headers ──────────────────────────────────────────
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc:  ["'self'"],
+        scriptSrc:   ["'self'"],
+        styleSrc:    ["'self'", "'unsafe-inline'"],
+        imgSrc:      ["'self'", 'data:', 'blob:'],
+        connectSrc:  ["'self'"],
+        frameSrc:    ["'none'"],
+        objectSrc:   ["'none'"],
+        upgradeInsecureRequests: process.env['NODE_ENV'] === 'production' ? [] : null,
+      },
+    },
+    hsts: process.env['NODE_ENV'] === 'production'
+      ? { maxAge: 63_072_000, includeSubDomains: true, preload: true }
+      : false,
+  }),
+);
+
+// ── CORS ──────────────────────────────────────────────────────
+const allowedOrigins = (
+  process.env['CORS_ALLOWED_ORIGINS'] ?? 'http://localhost:3001,http://localhost:3002'
+)
+  .split(',')
+  .map((o) => o.trim());
+
+app.use(
+  cors({
+    origin: (origin, cb) =>
+      !origin || allowedOrigins.includes(origin)
+        ? cb(null, true)
+        : cb(new Error(`CORS: origin ${origin} not allowed`)),
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Authorization', 'Content-Type',
+      'X-Session-Id', 'X-Mfa-Verified',
+      'X-Request-Id',
+    ],
+    credentials: true,
+  }),
+);
+
+// ── Body Parser ───────────────────────────────────────────────
+app.use(json({ limit: '1mb' }));
+
+// ── Global Rate Limit ─────────────────────────────────────────
+app.use(
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 500,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'too_many_requests' },
+    skip: (req) => req.path === '/health',
+  }),
+);
+
+// Stricter limiter for auth endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_requests', error_description: 'Too many auth attempts' },
+});
+
+// ── Health ────────────────────────────────────────────────────
+app.get('/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'SecureAuth Core',
+    version: '1.0.0',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ── OIDC Provider ─────────────────────────────────────────────
+app.use('/oidc', oidcProvider.callback());
+
+// ── Management API ────────────────────────────────────────────
+app.use('/api/users',          usersRouter);
+app.use('/api/applications',   applicationsRouter);
+app.use('/api/roles',          rolesRouter);
+app.use('/api/resources',      resourcesRouter);
+app.use('/api/organizations',  organizationsRouter);
+app.use('/api/logs',           auditLogRouter);
+app.use('/api/admin/auth',     authLimiter, adminAuthRouter);
+
+// ── Experience API ────────────────────────────────────────────
+app.use('/api/experience/sign-in', authLimiter, signInRouter);
+app.use('/api/experience/mfa',     authLimiter, mfaRouter);
+
+// In the desktop build the API also serves the two compiled React surfaces.
+// The web deployment continues to use Nginx for these paths.
+const appRoot = process.env['SECUREAUTH_APP_ROOT'];
+if (appRoot) {
+  const uiRoot = path.join(appRoot, 'packages', 'ui', 'dist');
+  const consoleRoot = path.join(appRoot, 'packages', 'console', 'dist');
+  if (existsSync(consoleRoot)) {
+    app.use('/console', express.static(consoleRoot));
+    app.get('/console/*', (_req, res) => res.sendFile(path.join(consoleRoot, 'index.html')));
+  }
+  if (existsSync(uiRoot)) {
+    app.use(express.static(uiRoot));
+    app.get('*', (_req, res) => res.sendFile(path.join(uiRoot, 'index.html')));
+  }
+}
+
+// ── 404 ───────────────────────────────────────────────────────
+app.use((_req, res) => {
+  res.status(404).json({ error: 'not_found' });
+});
+
+// ── Global Error Handler ──────────────────────────────────────
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[SecureAuth] Unhandled error:', err.message);
+  res.status(500).json({ error: 'internal_server_error' });
+});
+
+app.listen(PORT, () => {
+  console.log(`
+╔══════════════════════════════════════════════════════╗
+║           SecureAuth — Core Service v1.0.0           ║
+╟──────────────────────────────────────────────────────╢
+║  API + OIDC : http://localhost:${PORT}                   ║
+║  OIDC disco : http://localhost:${PORT}/oidc/             ║
+║               .well-known/openid-configuration       ║
+╟──────────────────────────────────────────────────────╢
+║  Management API routes:                              ║
+║    /api/users  /api/roles  /api/resources            ║
+║    /api/applications  /api/organizations  /api/logs  ║
+╟──────────────────────────────────────────────────────╢
+║  Experience API routes:                              ║
+║    /api/experience/sign-in  /api/experience/mfa      ║
+╚══════════════════════════════════════════════════════╝
+  `);
+});

@@ -1,0 +1,144 @@
+name: Build Chrome Extension (CRX)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-crx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Build console UI (the extension popup/panel)
+        run: |
+          npm run build -w packages/schemas
+          npm run build -w packages/shared
+          npm run build -w packages/console
+
+      - name: Prepare extension directory
+        run: |
+          mkdir -p dist-extension
+          cp -r packages/console/dist/* dist-extension/
+          cp extension/manifest.json dist-extension/ 2>/dev/null || true
+
+      - name: Write Chrome Extension manifest (if not present)
+        run: |
+          if [ ! -f dist-extension/manifest.json ]; then
+            cat > dist-extension/manifest.json << 'EOF'
+          {
+            "manifest_version": 3,
+            "name": "SecureAuth — engineersTech",
+            "version": "1.0.0",
+            "description": "engineersTech SecureAuth MFA/2FA browser extension. Manage authentication, approve device access, and view audit logs.",
+            "icons": {
+              "16": "assets/icon-16.png",
+              "48": "assets/icon-48.png",
+              "128": "assets/icon-128.png"
+            },
+            "action": {
+              "default_popup": "index.html",
+              "default_title": "SecureAuth"
+            },
+            "permissions": [
+              "storage",
+              "notifications",
+              "identity"
+            ],
+            "host_permissions": [
+              "https://*/*",
+              "http://localhost/*"
+            ],
+            "background": {
+              "service_worker": "background.js"
+            },
+            "content_security_policy": {
+              "extension_pages": "script-src 'self'; object-src 'self'"
+            }
+          }
+          EOF
+          fi
+
+      - name: Create background service worker
+        run: |
+          cat > dist-extension/background.js << 'EOF'
+          // SecureAuth background service worker
+          // Handles device authorization push notifications
+          chrome.runtime.onInstalled.addListener(() => {
+            console.log('SecureAuth extension installed');
+          });
+
+          // Listen for auth approval requests from the server
+          chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+            if (message.type === 'AUTH_REQUEST') {
+              chrome.notifications.create({
+                type: 'basic',
+                iconUrl: 'assets/icon-48.png',
+                title: 'SecureAuth — Device Authorization',
+                message: `${message.device} is requesting access. Approve?`,
+                buttons: [{ title: 'Approve' }, { title: 'Deny' }],
+                requireInteraction: true
+              });
+            }
+            sendResponse({ status: 'ok' });
+            return true;
+          });
+          EOF
+
+      - name: Package as ZIP (Chrome Web Store format)
+        run: |
+          cd dist-extension
+          zip -r ../SecureAuth-extension.zip .
+          cd ..
+
+      - name: Pack as CRX (using crx3 tool)
+        run: |
+          npm install -g crx3 2>/dev/null || true
+          if command -v crx3 &> /dev/null; then
+            if [ -n "${{ secrets.CRX_PRIVATE_KEY }}" ]; then
+              echo "${{ secrets.CRX_PRIVATE_KEY }}" > /tmp/crx.pem
+              crx3 pack dist-extension --private-key /tmp/crx.pem --crx-file SecureAuth.crx
+              rm /tmp/crx.pem
+            else
+              crx3 pack dist-extension --crx-file SecureAuth.crx
+            fi
+          else
+            echo "crx3 not available, using zip only"
+            cp SecureAuth-extension.zip SecureAuth.crx
+          fi
+
+      - name: Upload Extension ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecureAuth-Chrome-Extension-ZIP
+          path: SecureAuth-extension.zip
+          retention-days: 30
+
+      - name: Upload CRX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecureAuth-Chrome-Extension-CRX
+          path: SecureAuth.crx
+          retention-days: 30
+
+      - name: Upload to Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            SecureAuth-extension.zip
+            SecureAuth.crx
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

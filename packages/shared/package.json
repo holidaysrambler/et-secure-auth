@@ -1,0 +1,14 @@
+{
+  "name": "@secure-auth/shared",
+  "version": "1.0.0",
+  "description": "SecureAuth shared utilities",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc --watch"
+  },
+  "devDependencies": {
+    "typescript": "5.4.5"
+  }
+}
