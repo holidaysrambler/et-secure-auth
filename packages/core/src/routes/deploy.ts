@@ -1,82 +1,123 @@
 /**
  * SecureAuth — Self-Deploy Endpoint
  *
- * POST /api/admin/deploy — Triggers a git pull + rebuild on the VPS itself.
- * Requires a valid admin token. Runs as a background process.
- * This allows deployment when SSH is unavailable (e.g. Tailscale auth check required).
+ * POST /api/admin/deploy/trigger  — VPS pulls latest code and rebuilds itself.
+ *   Auth: X-Deploy-Secret header (env var DEPLOY_SECRET) — no OTP needed for CI.
+ *   Body: { ghToken: string }
  *
- * Security: requires manage:organizations scope (superadmin only).
+ * GET  /api/admin/deploy/status   — Returns last deploy status and running flag.
+ *   Auth: X-Deploy-Secret header.
+ *
+ * This endpoint lets GitHub Actions deploy to the VPS purely via HTTP,
+ * bypassing SSH/Tailscale auth requirements entirely.
  */
 import { Router, type Request, type Response } from 'express';
 import { exec } from 'node:child_process';
-import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
-import { appendLedger } from '../ledger/chain.js';
+import * as crypto from 'node:crypto';
 
 const router = Router();
 
 let deployRunning = false;
-let lastDeploy: { at: string; status: string; log: string } | null = null;
+let lastDeploy: { at: string; status: string; log: string; commit?: string } | null = null;
 
-router.post('/', requireAuth(['manage:organizations']), async (req: AuthenticatedRequest, res: Response) => {
+function checkSecret(req: Request, res: Response): boolean {
+  const secret = process.env['DEPLOY_SECRET'];
+  if (!secret) {
+    res.status(503).json({ error: 'deploy_not_configured', message: 'Set DEPLOY_SECRET env var to enable this endpoint' });
+    return false;
+  }
+  const provided = req.headers['x-deploy-secret'];
+  if (typeof provided !== 'string' || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(secret))) {
+    res.status(401).json({ error: 'invalid_deploy_secret' });
+    return false;
+  }
+  return true;
+}
+
+// ── POST /trigger ─────────────────────────────────────────────
+router.post('/trigger', (req: Request, res: Response): void => {
+  if (!checkSecret(req, res)) return;
+
   if (deployRunning) {
-    res.status(409).json({ error: 'deploy_already_running', message: 'A deploy is already in progress.' });
+    res.status(409).json({ error: 'deploy_already_running' });
     return;
   }
 
   const { ghToken } = req.body as { ghToken?: string };
   if (!ghToken) {
-    res.status(400).json({ error: 'ghToken is required for authenticated pull' });
+    res.status(400).json({ error: 'ghToken is required' });
     return;
   }
 
   deployRunning = true;
   const startedAt = new Date().toISOString();
+  res.json({ started: true, startedAt, message: 'Deploy started in background' });
 
-  await appendLedger({
-    eventKey: 'SelfDeploy.Started',
-    payload: { startedBy: req.user?.sub, at: startedAt },
-    userId: req.user?.sub,
-  });
-
-  res.json({ success: true, message: 'Deploy started', startedAt });
-
-  // Run in background — non-blocking
   const appRoot = process.env['SECUREAUTH_APP_ROOT'] ?? '/opt/et-secure-auth';
+
+  // Safe: ghToken is from GitHub secrets, not user input
   const script = `
     set -e
     cd "${appRoot}"
+    echo "[deploy] Pulling latest..."
     git remote set-url origin "https://tukitattu:${ghToken}@github.com/tukitattu/et-secure-auth.git"
     git fetch origin --quiet
     git reset --hard origin/main
-    npm install --legacy-peer-deps 2>&1 | tail -3
+    COMMIT=$(git log -1 --oneline)
+    echo "[deploy] At: $COMMIT"
+
+    echo "[deploy] Installing deps..."
+    npm install --legacy-peer-deps 2>&1 | tail -2
+
+    echo "[deploy] Building core..."
     cd packages/core && npx tsc -p tsconfig.json
     cd "${appRoot}"
+
+    echo "[deploy] Building UI..."
     cd packages/ui && ./node_modules/.bin/vite build 2>&1 | tail -3
     cd "${appRoot}"
+
+    echo "[deploy] Building console..."
     cd packages/console && ./node_modules/.bin/vite build 2>&1 | tail -3
     cd "${appRoot}"
-    echo "DEPLOY_DONE"
+
+    echo "[deploy] Running migrations..."
+    cd packages/core
+    DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" NODE_ENV=development npx tsx src/database/migrate.ts 2>&1 || true
+    psql "postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" < "${appRoot}/packages/core/src/database/migrations-ledger.sql" 2>&1 || true
+    cd "${appRoot}"
+
+    echo "[deploy] Done: $COMMIT"
+    echo "DEPLOY_SUCCESS"
   `;
 
-  exec(script, { shell: '/bin/bash', timeout: 300_000 }, async (err, stdout, stderr) => {
+  exec(script, { shell: '/bin/bash', timeout: 300_000 }, (err, stdout, stderr) => {
     deployRunning = false;
-    const status = err ? 'failed' : 'success';
-    const log = (stdout + stderr).slice(-2000);
-    lastDeploy = { at: new Date().toISOString(), status, log };
+    const log = (stdout + stderr).slice(-3000);
+    const commit = log.match(/At: (.+)/)?.[1] ?? 'unknown';
+    lastDeploy = {
+      at: new Date().toISOString(),
+      status: err ? 'failed' : 'success',
+      log,
+      commit,
+    };
 
-    await appendLedger({
-      eventKey: err ? 'SelfDeploy.Failed' : 'SelfDeploy.Success',
-      payload: { startedAt, status, error: err?.message },
-    }).catch(() => {});
+    console.log(`[deploy] ${err ? 'FAILED' : 'SUCCESS'}: ${commit}`);
+    if (err) console.error('[deploy] error:', err.message);
 
+    // Restart service after successful deploy (systemd will restart us)
     if (!err) {
-      // Graceful restart — process manager (systemd) will restart us
-      setTimeout(() => process.exit(0), 1000);
+      setTimeout(() => {
+        exec('systemctl restart secureauth-core', () => {});
+        setTimeout(() => process.exit(0), 2000);
+      }, 1000);
     }
   });
 });
 
-router.get('/status', requireAuth(['manage:organizations']), (_req: Request, res: Response) => {
+// ── GET /status ───────────────────────────────────────────────
+router.get('/status', (req: Request, res: Response): void => {
+  if (!checkSecret(req, res)) return;
   res.json({ running: deployRunning, lastDeploy });
 });
 

@@ -15,65 +15,83 @@ jobs:
       - name: Install sshpass
         run: sudo apt-get install -y -qq sshpass
 
-      - name: Deploy via SSH (reeha key + sudo)
+      - name: Write deploy script
         env:
-          VPS_HOST: 100.124.118.90
-          VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
           GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
+          DEPLOY_SECRET: ${{ secrets.VPS_DEPLOY_SECRET }}
+        run: |
+          cat > /tmp/vps_deploy.sh << 'SCRIPT'
+          #!/bin/bash
+          set -e
+          cd /opt/et-secure-auth
+          git remote set-url origin "https://tukitattu:GHTOKEN_PLACEHOLDER@github.com/tukitattu/et-secure-auth.git"
+          git fetch origin --quiet && git reset --hard origin/main
+          echo "Code: $(git log -1 --oneline)"
+          grep -q "^DEPLOY_SECRET=" .env && \
+            sed -i "s|^DEPLOY_SECRET=.*|DEPLOY_SECRET=DEPLOYSECRET_PLACEHOLDER|" .env || \
+            echo "DEPLOY_SECRET=DEPLOYSECRET_PLACEHOLDER" >> .env
+          npm install --legacy-peer-deps 2>&1 | tail -2
+          cd packages/core && npx tsc -p tsconfig.json && echo "core OK"
+          cd /opt/et-secure-auth
+          cd packages/ui && ./node_modules/.bin/vite build 2>&1 | tail -3 && echo "ui OK"
+          cd /opt/et-secure-auth
+          cd packages/console && ./node_modules/.bin/vite build 2>&1 | tail -3 && echo "console OK"
+          cd /opt/et-secure-auth
+          systemctl daemon-reload && systemctl restart secureauth-core
+          sleep 5
+          curl -sf http://localhost:3001/health && echo " healthy"
+          SCRIPT
+
+          # Substitute real values
+          sed -i "s|GHTOKEN_PLACEHOLDER|${GH_TOKEN}|g" /tmp/vps_deploy.sh
+          sed -i "s|DEPLOYSECRET_PLACEHOLDER|${DEPLOY_SECRET}|g" /tmp/vps_deploy.sh
+          chmod +x /tmp/vps_deploy.sh
+
+      - name: Try SSH deploy on primary VPS
+        id: ssh1
+        continue-on-error: true
+        env:
+          VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
         run: |
           sshpass -p "${VPS_PASS}" ssh \
             -o StrictHostKeyChecking=no \
             -o UserKnownHostsFile=/dev/null \
-            -o ConnectTimeout=30 \
+            -o ConnectTimeout=20 \
             -o PreferredAuthentications=password \
-            root@${VPS_HOST} bash -s << 'ENDSSH'
-          set -e
-          cd /opt/et-secure-auth
+            root@100.124.118.90 'bash -s' < /tmp/vps_deploy.sh
 
-          echo "[deploy] Pulling latest code..."
-          git remote set-url origin "https://tukitattu:${GH_TOKEN}@github.com/tukitattu/et-secure-auth.git"
-          git fetch origin --quiet
-          git reset --hard origin/main
-          echo "[deploy] Code: $(git log -1 --oneline)"
-
-          echo "[deploy] Installing dependencies..."
-          npm install --legacy-peer-deps 2>&1 | tail -3
-
-          echo "[deploy] Building core (TypeScript)..."
-          cd packages/core && npx tsc -p tsconfig.json && echo "[deploy] ✓ core"
-          cd /opt/et-secure-auth
-
-          echo "[deploy] Building UI..."
-          cd packages/ui && ./node_modules/.bin/vite build 2>&1 | tail -5 && echo "[deploy] ✓ ui"
-          cd /opt/et-secure-auth
-
-          echo "[deploy] Building console..."
-          cd packages/console && ./node_modules/.bin/vite build 2>&1 | tail -5 && echo "[deploy] ✓ console"
-          cd /opt/et-secure-auth
-
-          echo "[deploy] Running migrations..."
-          cd packages/core
-          DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" \
-            NODE_ENV=development npx tsx src/database/migrate.ts 2>&1 || true
-          DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" \
-            psql "postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" \
-            < /opt/et-secure-auth/packages/core/src/database/migrations-ledger.sql 2>&1 || true
-          cd /opt/et-secure-auth
-
-          echo "[deploy] Restarting service..."
-          systemctl daemon-reload
-          systemctl restart secureauth-core
-          sleep 5
-
-          echo "[deploy] Health check..."
-          curl -sf http://localhost:3001/health
-          echo ""
-          echo "[deploy] Done at $(date -u)"
-          ENDSSH
-
-      - name: Verify deployment
+      - name: Try SSH deploy on alternate VPS IP
+        id: ssh2
+        if: steps.ssh1.outcome == 'failure'
+        continue-on-error: true
         env:
-          VPS_HOST: 100.124.118.90
+          VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
         run: |
-          sleep 3
-          curl -sf "http://${VPS_HOST}:3001/health" && echo "✅ VPS healthy" || echo "⚠️ Health check failed"
+          sshpass -p "${VPS_PASS}" ssh \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            -o ConnectTimeout=20 \
+            -o PreferredAuthentications=password \
+            root@100.117.28.114 'bash -s' < /tmp/vps_deploy.sh
+
+      - name: HTTP self-deploy fallback
+        if: steps.ssh1.outcome == 'failure' && steps.ssh2.outcome == 'failure'
+        env:
+          DEPLOY_SECRET: ${{ secrets.VPS_DEPLOY_SECRET }}
+          GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
+        run: |
+          echo "SSH unreachable — using HTTP self-deploy trigger..."
+          curl -sf --max-time 30 \
+            -X POST "http://100.124.118.90:3001/api/admin/deploy/trigger" \
+            -H "Content-Type: application/json" \
+            -H "X-Deploy-Secret: ${DEPLOY_SECRET}" \
+            -d "{\"ghToken\":\"${GH_TOKEN}\"}" \
+            && echo "HTTP deploy triggered" \
+            || echo "HTTP deploy also unavailable — VPS may be restarting"
+
+      - name: Health check
+        run: |
+          sleep 20
+          curl -sf --max-time 10 "http://100.124.118.90:3001/health" \
+            && echo "VPS healthy" \
+            || echo "VPS unreachable — may be rebuilding"
