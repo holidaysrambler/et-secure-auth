@@ -16,7 +16,6 @@
  *   /api/experience/sign-in/*        — Sign-in / Sign-up interaction
  *   /api/experience/mfa/*            — MFA enrollment & verification
  */
-import 'express-async-errors';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
