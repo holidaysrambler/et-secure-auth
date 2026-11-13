@@ -15,6 +15,14 @@ const isElectron = typeof window !== 'undefined' &&
 const isNative = typeof (globalThis as unknown as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor !== 'undefined' &&
   (globalThis as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor.isNativePlatform();
 
+// Get auth headers — sends admin token if available, or empty for interaction-based auth
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('sa_admin_token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
 export function MfaEnrollPage() {
   const [step, setStep]           = useState<EnrollStep>('choose');
   const [loading, setLoading]     = useState(false);
@@ -41,7 +49,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/totp/bind', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
       });
       if (!res.ok) { const d = await res.json() as { error?: string }; setError(d.error ?? 'Failed'); return; }
       const data = await res.json() as { secret: string; qrCode: string };
@@ -59,7 +67,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/totp/verify', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ secret: totpSecret, code: code.replace(/\s/g, '') }),
       });
       const data = await res.json() as { success?: boolean; backupCodes?: string[]; error?: string };
@@ -77,14 +85,14 @@ export function MfaEnrollPage() {
       const { startRegistration } = await import('@simplewebauthn/browser');
       const beginRes = await fetch('/api/experience/mfa/webauthn/register/begin', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
       });
       if (!beginRes.ok) { setError('Failed to start registration.'); return; }
       const opts = await beginRes.json();
       const reg = await startRegistration({ optionsJSON: opts });
       const completeRes = await fetch('/api/experience/mfa/webauthn/register/complete', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify(reg),
       });
       const data = await completeRes.json() as { success?: boolean; error?: string };
@@ -119,7 +127,7 @@ export function MfaEnrollPage() {
         // Key generation happens server-side via native-enroll endpoint
         const res = await fetch('/api/experience/mfa/biometric/native-enroll', {
           method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders(),
           body: JSON.stringify({ deviceId, platform: (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform() }),
         });
         const d = await res.json() as { publicKey?: string };
@@ -136,7 +144,7 @@ export function MfaEnrollPage() {
 
       const res = await fetch('/api/experience/mfa/biometric/enroll', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           deviceId,
           publicKeySpkiB64,
@@ -162,7 +170,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/usb/generate', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
       });
       const data = await res.json() as { rawKeyHex?: string; error?: string };
       if (!res.ok || !data.rawKeyHex) { setError(data.error ?? 'Failed to generate key.'); return; }
@@ -183,7 +191,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/usb/enroll', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ rawKeyHex: usbKeyHex, label: 'USB Encryption Key' }),
       });
       const data = await res.json() as { success?: boolean; error?: string };
@@ -201,7 +209,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/otp/enroll', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ method: 'email', identifier: email }),
       });
       if (!res.ok) { const d = await res.json() as { error?: string }; setError(d.error ?? 'Failed'); return; }
@@ -216,7 +224,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/otp/enroll/verify', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ method: 'email', identifier: email, code }),
       });
       const data = await res.json() as { success?: boolean; error?: string };
@@ -233,7 +241,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/otp/enroll', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ method: 'sms', identifier: phone }),
       });
       if (!res.ok) { const d = await res.json() as { error?: string }; setError(d.error ?? 'Failed'); return; }
@@ -248,7 +256,7 @@ export function MfaEnrollPage() {
     try {
       const res = await fetch('/api/experience/mfa/otp/enroll/verify', {
         method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ method: 'sms', identifier: phone, code }),
       });
       const data = await res.json() as { success?: boolean; error?: string };

@@ -20,10 +20,17 @@ const nativePlatform: string = isNative
   ? (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform()
   : '';
 
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('sa_admin_token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
 async function completeMfa(interactionUid: string, redirectUri: string) {
   await fetch('/api/experience/sign-in/consent', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     credentials: 'include',
     body: JSON.stringify({ interactionUid }),
   });
@@ -135,7 +142,7 @@ export function MfaPage() {
         // After biometric passes, sign challenge with Android Keystore key
         const res = await fetch('/api/experience/mfa/biometric/native-sign', {
           method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders(),
           body: JSON.stringify({ deviceId, challenge }),
         });
         const d = await res.json() as { signature?: string };
@@ -146,7 +153,7 @@ export function MfaPage() {
         await BiometricAuth.authenticate({ reason: 'Sign in to SecureAuth' });
         const res = await fetch('/api/experience/mfa/biometric/native-sign', {
           method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders(),
           body: JSON.stringify({ deviceId, challenge }),
         });
         const d = await res.json() as { signature?: string };
