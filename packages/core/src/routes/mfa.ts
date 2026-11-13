@@ -603,7 +603,7 @@ router.post('/biometric/enroll', requireAuth(), async (req: AuthenticatedRequest
        ON CONFLICT (user_id, device_id) DO UPDATE
          SET public_key_spki_b64 = $7, algorithm = $6, updated_at = NOW()`,
       [id, userId, reg.deviceId, reg.deviceName ?? 'Device', reg.platform ?? 'android',
-       reg.algorithm ?? 'ES256', reg.publicKeySpkiB64, reg.attestation ?? null],
+       reg.algorithm ?? 'ES256', reg.publicKeySpkiB64, (reg as { attestation?: unknown }).attestation ?? null],
     ).catch(() =>
       // Fallback if updated_at column doesn't exist yet
       query(
@@ -885,7 +885,7 @@ router.post('/offline/token', requireAuth(), async (req: AuthenticatedRequest, r
     const keyPair = await getOfflineKeyPair();
     const token = await issueOfflineAdminToken(keyPair.privateKeyPem, {
       sub: userId,
-      email: user.primary_email ?? userId,
+      email: user?.primary_email ?? userId,
       deviceId,
       authMethod: (authMethod ?? 'totp') as 'biometric' | 'usb_key' | 'totp',
       scope: 'offline:admin',
