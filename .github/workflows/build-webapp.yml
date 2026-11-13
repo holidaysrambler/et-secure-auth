@@ -1,0 +1,66 @@
+name: Build & Deploy Webapp
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-webapp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build all packages
+        run: |
+          npm run build -w packages/schemas
+          npm run build -w packages/shared
+          npm run build -w packages/core
+          npm run build -w packages/ui
+          npm run build -w packages/console
+
+      - name: Package webapp dist
+        run: |
+          mkdir -p dist-webapp
+          # UI (sign-in / sign-up / MFA pages) → served at /
+          cp -r packages/ui/dist/*      dist-webapp/
+          # Admin console → served at /console/
+          mkdir -p dist-webapp/console
+          cp -r packages/console/dist/* dist-webapp/console/
+          # Core server built artifacts
+          cp -r packages/core/dist      dist-webapp/server
+          cp    packages/core/package.json dist-webapp/server/
+          # Static asset manifest
+          echo "{\"version\":\"$(node -e "process.stdout.write(require('./package.json').version)")\",\"built\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" \
+            > dist-webapp/build-manifest.json
+          echo "Webapp dist contents:"
+          ls -lh dist-webapp/
+
+      - name: Upload webapp artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecureAuth-Webapp
+          path: dist-webapp/
+          retention-days: 30
+
+      - name: Upload to Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          cd dist-webapp && zip -r ../SecureAuth-webapp.zip .
+          cd ..
+        
+      - name: Attach webapp zip to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SecureAuth-webapp.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

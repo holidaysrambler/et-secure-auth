@@ -12,7 +12,8 @@
     "db:migrate": "npm run migrate -w packages/core",
     "db:seed": "npm run seed -w packages/core",
     "setup": "npm install && npm run db:migrate",
-    "lint": "eslint packages/**/src/**/*.ts --ext .ts"
+    "lint": "eslint packages/**/src/**/*.ts --ext .ts",
+    "seed:superadmin": "npm run seed:superadmin -w packages/core"
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.0",
