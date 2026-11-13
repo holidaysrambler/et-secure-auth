@@ -33,6 +33,8 @@ import { auditLogRouter } from './routes/auditLog.js';
 import { signInRouter } from './routes/signIn.js';
 import { mfaRouter } from './routes/mfa.js';
 import { adminAuthRouter } from './routes/adminAuth.js';
+import { settingsRouter } from './routes/settings.js';
+import { sessionsRouter } from './routes/sessions.js';
 
 const app = express();
 const PORT = parseInt(process.env['PORT'] ?? '3000', 10);
@@ -137,6 +139,8 @@ app.use('/api/resources',      resourcesRouter);
 app.use('/api/organizations',  organizationsRouter);
 app.use('/api/logs',           auditLogRouter);
 app.use('/api/admin/auth',     authLimiter, adminAuthRouter);
+app.use('/api/settings',       settingsRouter);
+app.use('/api/sessions',       sessionsRouter);
 
 // ── Experience API ────────────────────────────────────────────
 app.use('/api/experience/sign-in', authLimiter, signInRouter);

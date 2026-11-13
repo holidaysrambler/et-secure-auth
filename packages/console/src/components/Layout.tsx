@@ -4,10 +4,12 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 const nav = [
   { to: '/dashboard',     icon: '01', label: 'Dashboard' },
   { to: '/users',         icon: '02', label: 'Users' },
-  { to: '/roles',         icon: '03', label: 'Roles & Permissions' },
-  { to: '/applications',  icon: '04', label: 'Applications' },
-  { to: '/organizations', icon: '05', label: 'Organizations' },
-  { to: '/logs',          icon: '06', label: 'Audit Logs' },
+  { to: '/sessions',     icon: '03', label: 'Active Sessions' },
+  { to: '/roles',         icon: '04', label: 'Roles & Permissions' },
+  { to: '/applications',  icon: '05', label: 'Applications' },
+  { to: '/organizations', icon: '06', label: 'Organizations' },
+  { to: '/settings',      icon: '07', label: 'Settings' },
+  { to: '/logs',          icon: '08', label: 'Audit Logs' },
 ];
 
 export function Layout() {

@@ -9,6 +9,8 @@ import { ApplicationsPage } from './pages/Applications.js';
 import { OrganizationsPage } from './pages/Organizations.js';
 import { AuditLogPage } from './pages/AuditLog.js';
 import { AdminLoginPage } from './pages/AdminLogin.js';
+import { SessionsPage } from './pages/Sessions.js';
+import { SettingsPage } from './pages/Settings.js';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -22,6 +24,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="/roles"          element={<RolesPage />} />
           <Route path="/applications"   element={<ApplicationsPage />} />
           <Route path="/organizations"  element={<OrganizationsPage />} />
+          <Route path="/sessions"       element={<SessionsPage />} />
+          <Route path="/settings"       element={<SettingsPage />} />
           <Route path="/logs"           element={<AuditLogPage />} />
         </Route>
       </Routes>
