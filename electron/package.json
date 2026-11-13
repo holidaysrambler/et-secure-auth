@@ -14,9 +14,7 @@
     "typescript": "5.4.5",
     "electron": "31.7.6",
     "electron-builder": "24.13.3",
-    "@types/node": "20.12.7",
-    "node-hid": "^3.0.0",
-    "node-windows-hello": "^1.0.0"
+    "@types/node": "20.12.7"
   },
   "build": {
     "appId": "com.engineerstech.secureauth",
@@ -84,5 +82,8 @@
       "target": "AppImage",
       "category": "Security"
     }
+  },
+  "optionalDependencies": {
+    "node-hid": "^3.0.0"
   }
 }

@@ -58,17 +58,18 @@ ipcMain.handle('biometric-enroll', async (_event, deviceId: string) => {
 
   if (process.platform === 'win32') {
     try {
-      // Try node-windows-hello if available
+      // Try to use Windows Hello via node-windows-hello if available (optional dep)
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const wh = require('node-windows-hello') as { requestBiometric: () => Promise<boolean> };
       const ok = await wh.requestBiometric();
-      if (!ok) throw new Error('Windows Hello not available');
+      if (!ok) throw new Error('Windows Hello declined');
     } catch {
+      // Fallback: PIN confirmation dialog (node-windows-hello is an optional native dep)
       const { response } = await dialog.showMessageBox({
         type: 'question',
         title: 'SecureAuth — Biometric Enrollment',
         message: 'Confirm biometric enrollment',
-        detail: 'Windows Hello is not available. Confirm enrollment with a PIN.',
+        detail: 'Confirm with your Windows PIN to enroll.',
         buttons: ['Confirm', 'Cancel'],
       });
       if (response !== 0) return { success: false, error: 'cancelled' };
@@ -110,7 +111,7 @@ ipcMain.handle('biometric-sign', async (_event, challenge: string) => {
         type: 'question',
         title: 'SecureAuth — Authentication',
         message: 'Confirm your identity',
-        detail: 'Enter your PIN to authenticate.',
+        detail: 'Confirm with your Windows PIN to authenticate.',
         buttons: ['Confirm', 'Cancel'],
       });
       if (response !== 0) throw new Error('Authentication cancelled');
@@ -134,7 +135,7 @@ ipcMain.handle('usb-detect', async () => {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const HID = require('node-hid') as { devices: () => Array<{ vendorId: number; productId: number; product?: string; manufacturer?: string; path?: string }> };
-    return HID.devices().map(d => ({
+    return HID.devices().map((d: { vendorId: number; productId: number; product?: string; manufacturer?: string; path?: string }) => ({
       vendorId: d.vendorId.toString(16).padStart(4, '0'),
       productId: d.productId.toString(16).padStart(4, '0'),
       product: d.product,

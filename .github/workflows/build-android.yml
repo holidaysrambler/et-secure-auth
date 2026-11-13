@@ -17,6 +17,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -24,7 +25,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v2
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -36,7 +37,7 @@ jobs:
           npm run build -w packages/ui
           npm run build -w packages/console
 
-      - name: Add Android platform (if not committed)
+      - name: Add Android platform if missing
         run: |
           if [ ! -d android ]; then
             npx cap add android
@@ -44,8 +45,6 @@ jobs:
 
       - name: Sync Capacitor Android
         run: npx cap sync android
-        env:
-          CI: true
 
       - name: Build debug APK
         working-directory: android
@@ -53,7 +52,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Sign release APK (if secrets available)
+      - name: Sign release APK
         if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         working-directory: android
         run: |
@@ -80,7 +79,7 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 30
 
-      - name: Upload to Release (on tag)
+      - name: Upload to Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
