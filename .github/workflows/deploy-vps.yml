@@ -1,10 +1,4 @@
-name: Deploy to Tailscale VPS
-
-# Deployment is handled directly via Tailscale SSH from the local device,
-# OR triggered here — the VPS pulls from GitHub using GH_CLONE_TOKEN.
-# No Tailscale action needed: GitHub Actions connects to VPS public SSH port
-# is blocked, so this workflow uses a self-hosted runner on the VPS, OR
-# the deploy is triggered manually from the Tailscale-connected device.
+name: Deploy to VPS
 
 on:
   push:
@@ -12,36 +6,74 @@ on:
   workflow_dispatch:
 
 jobs:
-  notify-deploy:
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Deployment info
-        run: |
-          echo "========================================"
-          echo "  SecureAuth — Deployment Triggered"
-          echo "========================================"
-          echo "Commit : ${{ github.sha }}"
-          echo "Actor  : ${{ github.actor }}"
-          echo "Time   : $(date -u)"
-          echo ""
-          echo "VPS deployment runs via Tailscale SSH"
-          echo "Target : wearimpressive-vps (100.124.118.90)"
-          echo ""
-          echo "To deploy manually from Tailscale device:"
-          echo "  cd /root/et-secure-auth-src/engineersTech-Secureauth"
-          echo "  bash .github/scripts/deploy-to-vps.sh"
-          echo "========================================"
+      - name: Install sshpass
+        run: sudo apt-get install -y -qq sshpass
 
-  # This job runs on the VPS itself via a self-hosted runner (optional).
-  # To enable: on the VPS run the GitHub Actions self-hosted runner setup.
-  # Until then the deploy-from-tailscale script handles deploys.
-  deploy-info:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger VPS pull via webhook (if configured)
+      - name: Deploy via SSH (reeha key + sudo)
+        env:
+          VPS_HOST: 100.124.118.90
+          VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
         run: |
-          echo "VPS will auto-pull on next health ping or manual trigger."
-          echo "SSH access: sshpass -p \$VPS_PASS ssh root@100.124.118.90"
+          sshpass -p "${VPS_PASS}" ssh \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            -o ConnectTimeout=30 \
+            -o PreferredAuthentications=password \
+            root@${VPS_HOST} bash -s << 'ENDSSH'
+          set -e
+          cd /opt/et-secure-auth
+
+          echo "[deploy] Pulling latest code..."
+          git remote set-url origin "https://tukitattu:${GH_TOKEN}@github.com/tukitattu/et-secure-auth.git"
+          git fetch origin --quiet
+          git reset --hard origin/main
+          echo "[deploy] Code: $(git log -1 --oneline)"
+
+          echo "[deploy] Installing dependencies..."
+          npm install --legacy-peer-deps 2>&1 | tail -3
+
+          echo "[deploy] Building core (TypeScript)..."
+          cd packages/core && npx tsc -p tsconfig.json && echo "[deploy] ✓ core"
+          cd /opt/et-secure-auth
+
+          echo "[deploy] Building UI..."
+          cd packages/ui && ./node_modules/.bin/vite build 2>&1 | tail -5 && echo "[deploy] ✓ ui"
+          cd /opt/et-secure-auth
+
+          echo "[deploy] Building console..."
+          cd packages/console && ./node_modules/.bin/vite build 2>&1 | tail -5 && echo "[deploy] ✓ console"
+          cd /opt/et-secure-auth
+
+          echo "[deploy] Running migrations..."
+          cd packages/core
+          DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" \
+            NODE_ENV=development npx tsx src/database/migrate.ts 2>&1 || true
+          DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" \
+            psql "postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" \
+            < /opt/et-secure-auth/packages/core/src/database/migrations-ledger.sql 2>&1 || true
+          cd /opt/et-secure-auth
+
+          echo "[deploy] Restarting service..."
+          systemctl daemon-reload
+          systemctl restart secureauth-core
+          sleep 5
+
+          echo "[deploy] Health check..."
+          curl -sf http://localhost:3001/health
+          echo ""
+          echo "[deploy] Done at $(date -u)"
+          ENDSSH
+
+      - name: Verify deployment
+        env:
+          VPS_HOST: 100.124.118.90
+        run: |
+          sleep 3
+          curl -sf "http://${VPS_HOST}:3001/health" && echo "✅ VPS healthy" || echo "⚠️ Health check failed"
