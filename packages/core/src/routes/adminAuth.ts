@@ -292,6 +292,90 @@ router.post('/logout', async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
+// ── POST /signup — Create a new admin user (superadmin only) ──
+router.post('/signup', async (req: Request, res: Response) => {
+  const { adminToken, email, password, name, role } = req.body as {
+    adminToken?: string; email?: string; password?: string;
+    name?: string; role?: string;
+  };
+
+  // Verify the caller is an existing admin
+  if (!adminToken) { res.status(401).json({ error: 'admin_token_required' }); return; }
+  const tokenHash = digest(adminToken);
+  const adminSession = await query<{ expires_at: Date; device_hash: string }>(
+    `SELECT expires_at, device_hash FROM admin_sessions
+     WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
+    [tokenHash],
+  );
+  if (!adminSession[0]) { res.status(403).json({ error: 'invalid_or_expired_admin_token' }); return; }
+
+  // Validate new admin fields
+  if (!email || !password) { res.status(400).json({ error: 'email and password are required' }); return; }
+  if (password.length < 8) { res.status(422).json({ error: 'password_too_short' }); return; }
+
+  const { hashPassword } = await import('../utils/password.js');
+  const { generateId } = await import('../utils/id.js');
+
+  const assignedRole = role ?? 'admin'; // default to 'admin', superadmin can assign 'superadmin'
+  const userId = generateId();
+  const passwordHash = await hashPassword(password);
+
+  try {
+    // Insert user
+    await query(
+      `INSERT INTO users (id, primary_email, password_encrypted, name, role_names, status)
+       VALUES ($1, $2, $3, $4, ARRAY['${assignedRole}'], 'active')
+       ON CONFLICT (primary_email) DO UPDATE SET
+         password_encrypted = EXCLUDED.password_encrypted,
+         name = EXCLUDED.name,
+         role_names = EXCLUDED.role_names,
+         status = 'active',
+         is_suspended = FALSE,
+         updated_at = NOW()`,
+      [userId, email.trim().toLowerCase(), passwordHash, name ?? null],
+    );
+
+    // Assign role
+    const roleRow = await query<{ id: string }>(
+      `SELECT id FROM roles WHERE name = $1`, [assignedRole]
+    );
+    if (roleRow[0]) {
+      const actualUserId = (await query<{ id: string }>(
+        `SELECT id FROM users WHERE primary_email = $1`, [email.trim().toLowerCase()]
+      ))[0]!.id;
+
+      await query(
+        `INSERT INTO user_roles (user_id, role_id)
+         VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [actualUserId, roleRow[0].id],
+      );
+    }
+
+    // Log to ledger
+    const { appendLedger } = await import('../ledger/chain.js');
+    await appendLedger({
+      eventKey: 'AdminUser.Created',
+      payload: { newAdminEmail: email, role: assignedRole, createdBy: adminSession[0].device_hash },
+    });
+
+    res.status(201).json({
+      success: true,
+      userId,
+      email,
+      role: assignedRole,
+      message: `Admin account created: ${email} (${assignedRole})`,
+    });
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === '23505') {
+      res.status(409).json({ error: 'email_already_exists' });
+    } else {
+      console.error('[admin signup]', err);
+      res.status(500).json({ error: 'internal_error' });
+    }
+  }
+});
+
 // ── POST /offline ─────────────────────────────────────────────
 // Issues a short-lived offline JWT for Electron/desktop when server is unreachable.
 // No Bearer required — authenticates via email+password directly.

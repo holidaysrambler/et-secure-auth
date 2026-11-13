@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 const API = '/api';
 const hdr = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}`, 'Content-Type': 'application/json' });
 
-type Tab = 'smtp' | 'mfa' | 'hotp' | 'ledger';
+type Tab = 'base-url' | 'smtp' | 'mfa' | 'hotp' | 'ledger' | 'admin-signup';
 
 export function SettingsPage() {
   const [tab, setTab] = useState<Tab>('smtp');
@@ -17,8 +17,11 @@ export function SettingsPage() {
       <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 4 }}>Settings</h1>
       <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 24 }}>Configure SMTP, MFA policy, HOTP provisioning, and verify the audit ledger</p>
 
-      <div style={{ display: 'flex', gap: 4, background: '#f5f5f7', borderRadius: 8, padding: 3, marginBottom: 24, width: 'fit-content' }}>
-        {([['smtp', '📧 SMTP'], ['mfa', '🔐 MFA Policy'], ['hotp', '🔑 HOTP Provision'], ['ledger', '⛓ Ledger']] as [Tab, string][]).map(([t, label]) => (
+      <div style={{ display: 'flex', gap: 4, background: '#f5f5f7', borderRadius: 8, padding: 3, marginBottom: 24, width: 'fit-content', flexWrap: 'wrap' }}>
+        {([
+          ['base-url', '🌐 Base URL'], ['smtp', '📧 SMTP'], ['mfa', '🔐 MFA Policy'],
+          ['hotp', '🔑 HOTP'], ['admin-signup', '👤 New Admin'], ['ledger', '⛓ Ledger'],
+        ] as [Tab, string][]).map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)}
             style={{ padding: '8px 18px', borderRadius: 6, border: 0, cursor: 'pointer', fontSize: 13, fontWeight: 600,
               background: tab === t ? '#fff' : 'transparent', color: tab === t ? '#1c1c1e' : '#6e6e73',
@@ -28,9 +31,11 @@ export function SettingsPage() {
         ))}
       </div>
 
+      {tab === 'base-url'  && <BaseUrlSettings />}
       {tab === 'smtp'  && <SmtpSettings />}
       {tab === 'mfa'   && <MfaPolicy />}
       {tab === 'hotp'  && <HotpProvision />}
+      {tab === 'admin-signup' && <AdminSignup />}
       {tab === 'ledger'&& <LedgerPanel />}
     </div>
   );
@@ -279,6 +284,100 @@ function LedgerPanel() {
         </div>
       </Card>
     </>
+  );
+}
+
+// ── Base URL Config ───────────────────────────────────────────
+function BaseUrlSettings() {
+  const [baseUrl, setBaseUrl] = useState('');
+  const [corsOrigins, setCorsOrigins] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { void load(); }, []);
+  async function load() {
+    const res = await fetch(`${API}/settings/base-url`, { headers: hdr() });
+    const d = await res.json() as { baseUrl: string; corsOrigins: string[] };
+    setBaseUrl(d.baseUrl ?? '');
+    setCorsOrigins((d.corsOrigins ?? []).join(', '));
+  }
+  async function save() {
+    setBusy(true); setMsg('');
+    try {
+      const origins = corsOrigins.split(',').map(s => s.trim()).filter(Boolean);
+      await fetch(`${API}/settings/base-url`, { method: 'PUT', headers: hdr(), body: JSON.stringify({ baseUrl, corsOrigins: origins }) });
+      setMsg('✅ Base URL updated. Restart the service for changes to take full effect.');
+    } catch { setMsg('❌ Failed'); } finally { setBusy(false); }
+  }
+  return (
+    <Card title="App Base URL & CORS">
+      <Msg msg={msg} />
+      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 16 }}>
+        The base URL is used as the OIDC issuer, WebAuthn RP origin, and in email links.
+        Update this when deploying to a new domain or VPS IP.
+      </p>
+      <Input label="Base URL" value={baseUrl} onChange={setBaseUrl} placeholder="http://100.124.118.90:3001" />
+      <div style={{ height: 12 }} />
+      <Input label="CORS Allowed Origins (comma-separated)" value={corsOrigins} onChange={setCorsOrigins} placeholder="http://100.124.118.90:3001,http://100.124.118.90:3002" />
+      <Btn onClick={save} disabled={busy} style={{ marginTop: 20 }}>{busy ? 'Saving…' : 'Save Base URL'}</Btn>
+    </Card>
+  );
+}
+
+// ── Admin Signup ──────────────────────────────────────────────
+function AdminSignup() {
+  const [email, setEmail]       = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm]   = useState('');
+  const [name, setName]         = useState('');
+  const [role, setRole]         = useState('admin');
+  const [msg, setMsg]           = useState('');
+  const [busy, setBusy]         = useState(false);
+
+  async function signup() {
+    if (!email || !password) { setMsg('❌ Email and password are required'); return; }
+    if (password !== confirm) { setMsg('❌ Passwords do not match'); return; }
+    if (password.length < 8) { setMsg('❌ Password must be at least 8 characters'); return; }
+    setBusy(true); setMsg('');
+    try {
+      const adminToken = localStorage.getItem('sa_admin_token') ?? '';
+      const res = await fetch(`${API}/admin/auth/signup`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminToken, email, password, name, role }),
+      });
+      const d = await res.json() as { success?: boolean; error?: string; message?: string };
+      if (!res.ok || !d.success) {
+        setMsg(`❌ ${d.error === 'email_already_exists' ? 'An admin with this email already exists' : d.error ?? 'Failed'}`);
+        return;
+      }
+      setMsg(`✅ ${d.message ?? 'Admin account created'}`);
+      setEmail(''); setPassword(''); setConfirm(''); setName('');
+    } catch { setMsg('❌ Network error'); } finally { setBusy(false); }
+  }
+
+  return (
+    <Card title="Create New Admin User">
+      <Msg msg={msg} />
+      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 16 }}>
+        Create a new admin or superadmin account. Only existing admins can create new admin accounts.
+      </p>
+      <div style={fieldGrid}>
+        <Input label="Full Name" value={name} onChange={setName} placeholder="Jane Admin" />
+        <Input label="Email Address" value={email} onChange={setEmail} placeholder="admin@example.com" />
+      </div>
+      <div style={fieldGrid}>
+        <Input label="Password" type="password" value={password} onChange={setPassword} placeholder="Min. 8 chars" />
+        <Input label="Confirm Password" type="password" value={confirm} onChange={setConfirm} placeholder="Repeat" />
+      </div>
+      <div style={{ marginBottom: 16 }}>
+        <label style={{ fontSize: 12, fontWeight: 600, color: '#3c3c43', marginBottom: 6, display: 'block' }}>Role</label>
+        <select value={role} onChange={e => setRole(e.target.value)} style={selectStyle}>
+          <option value="admin">Admin — manage users, roles, apps, settings</option>
+          <option value="superadmin">Superadmin — full access including creating other admins</option>
+        </select>
+      </div>
+      <Btn onClick={signup} disabled={busy}>{busy ? 'Creating…' : 'Create Admin Account'}</Btn>
+    </Card>
   );
 }
 

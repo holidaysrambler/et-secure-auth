@@ -158,7 +158,7 @@ export async function readLedger(params: {
      FROM ledger_entries ${where}
      ORDER BY seq DESC LIMIT $1 OFFSET $2`,
     args,
-  ) as LedgerEntry[];
+  ) as unknown as LedgerEntry[];
 
   const countRows = await query<{ count: string }>(
     `SELECT COUNT(*) as count FROM ledger_entries ${where}`,

@@ -30,6 +30,61 @@ import { generateId } from '../utils/id.js';
 const router = Router();
 const APP_NAME = process.env['APP_NAME'] ?? 'SecureAuth';
 
+// ── Base URL Config ────────────────────────────────────────────
+
+router.get('/base-url', requireAuth(['manage:organizations']), (_req: Request, res: Response) => {
+  res.json({
+    baseUrl: process.env['OIDC_ISSUER'] ?? 'http://localhost:3001',
+    corsOrigins: (process.env['CORS_ALLOWED_ORIGINS'] ?? '').split(',').filter(Boolean),
+  });
+});
+
+router.put('/base-url', requireAuth(['manage:organizations']), async (req: AuthenticatedRequest, res: Response) => {
+  const { baseUrl, corsOrigins } = req.body as { baseUrl?: string; corsOrigins?: string[] };
+
+  if (baseUrl !== undefined) {
+    process.env['OIDC_ISSUER'] = baseUrl;
+    process.env['WEBAUTHN_RP_ID'] = new URL(baseUrl).hostname;
+    process.env['WEBAUTHN_RP_ORIGIN'] = baseUrl;
+  }
+  if (corsOrigins !== undefined) {
+    process.env['CORS_ALLOWED_ORIGINS'] = corsOrigins.join(',');
+  }
+
+  // Persist to .env on disk
+  try {
+    const fs = await import('node:fs/promises');
+    const envPath = process.env['SECUREAUTH_ENV_PATH'] ?? '.env';
+    let envContent = await fs.readFile(envPath, 'utf8').catch(() => '');
+    const updates: Record<string, string> = {};
+    if (baseUrl !== undefined) {
+      updates['OIDC_ISSUER'] = baseUrl;
+      updates['WEBAUTHN_RP_ID'] = new URL(baseUrl).hostname;
+      updates['WEBAUTHN_RP_ORIGIN'] = baseUrl;
+    }
+    if (corsOrigins !== undefined) {
+      updates['CORS_ALLOWED_ORIGINS'] = corsOrigins.join(',');
+    }
+    for (const [key, value] of Object.entries(updates)) {
+      const re = new RegExp(`^${key}=.*$`, 'm');
+      if (re.test(envContent)) {
+        envContent = envContent.replace(re, `${key}=${value}`);
+      } else {
+        envContent += `\n${key}=${value}`;
+      }
+    }
+    await fs.writeFile(envPath, envContent, 'utf8');
+  } catch { /* non-fatal */ }
+
+  await appendLedger({
+    eventKey: 'Settings.BaseUrl.Updated',
+    payload: { baseUrl, corsOrigins, updatedBy: req.user?.sub },
+    userId: req.user?.sub,
+  });
+
+  res.json({ success: true, baseUrl: process.env['OIDC_ISSUER'], corsOrigins: process.env['CORS_ALLOWED_ORIGINS']?.split(',') });
+});
+
 // ── SMTP Settings ─────────────────────────────────────────────
 
 function getSmtpFromEnv() {
