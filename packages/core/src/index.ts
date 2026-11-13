@@ -154,11 +154,11 @@ if (appRoot) {
   const consoleRoot = path.join(appRoot, 'packages', 'console', 'dist');
   if (existsSync(consoleRoot)) {
     app.use('/console', express.static(consoleRoot));
-    app.get('/console/*', (_req, res) => res.sendFile(path.join(consoleRoot, 'index.html')));
+    app.use('/console/*splat', (_req, res) => res.sendFile(path.join(consoleRoot, 'index.html')));
   }
   if (existsSync(uiRoot)) {
     app.use(express.static(uiRoot));
-    app.get('*', (_req, res) => res.sendFile(path.join(uiRoot, 'index.html')));
+    app.use('*splat', (_req, res) => res.sendFile(path.join(uiRoot, 'index.html')));
   }
 }
 
