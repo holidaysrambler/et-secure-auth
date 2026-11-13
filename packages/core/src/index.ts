@@ -35,6 +35,10 @@ import { mfaRouter } from './routes/mfa.js';
 import { adminAuthRouter } from './routes/adminAuth.js';
 import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
+import {
+  burstLimiter, strictAuthLimiter, bruteForceProtection,
+  detectSuspiciousRequest,
+} from './middleware/security.js';
 
 const app = express();
 const PORT = parseInt(process.env['PORT'] ?? '3000', 10);
@@ -43,6 +47,10 @@ const PORT = parseInt(process.env['PORT'] ?? '3000', 10);
 if (process.env['TRUST_PROXY_HEADER'] === '1') {
   app.set('trust proxy', 1);
 }
+
+// ── Global security middleware (DDoS + suspicious request detection) ──
+app.use(burstLimiter());
+app.use(detectSuspiciousRequest());
 
 // ── Security Headers ──────────────────────────────────────────
 app.use(
@@ -140,13 +148,13 @@ app.use('/api/organizations',  organizationsRouter);
 app.use('/api/logs',           auditLogRouter);
 // Sync route must be accessible without auth (offline devices sync when they come back online)
 app.use('/api/audit',          auditLogRouter);
-app.use('/api/admin/auth',     authLimiter, adminAuthRouter);
+app.use('/api/admin/auth',     strictAuthLimiter(), bruteForceProtection(), adminAuthRouter);
 app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);
 
 // ── Experience API ────────────────────────────────────────────
-app.use('/api/experience/sign-in', authLimiter, signInRouter);
-app.use('/api/experience/mfa',     authLimiter, mfaRouter);
+app.use('/api/experience/sign-in', strictAuthLimiter(), bruteForceProtection(), signInRouter);
+app.use('/api/experience/mfa',     strictAuthLimiter(), bruteForceProtection(), mfaRouter);
 
 // In the desktop build the API also serves the two compiled React surfaces.
 // The web deployment continues to use Nginx for these paths.

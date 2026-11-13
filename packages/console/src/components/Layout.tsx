@@ -1,24 +1,53 @@
 import React, { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { initTheme, getTheme, setTheme, type Theme } from '../lib/theme.js';
+import {
+  IconActivity, IconUsers, IconSettings, IconDatabase, IconBuilding,
+  IconClipboard, IconLogOut, IconShieldCheck, IconSun, IconMoon, IconMonitor,
+  IconCode, IconStar,
+} from '../lib/icons.js';
+import '../styles/tokens.css';
+
+initTheme();
 
 const nav = [
-  { to: '/dashboard',     icon: '01', label: 'Dashboard' },
-  { to: '/users',         icon: '02', label: 'Users' },
-  { to: '/sessions',     icon: '03', label: 'Active Sessions' },
-  { to: '/roles',         icon: '04', label: 'Roles & Permissions' },
-  { to: '/applications',  icon: '05', label: 'Applications' },
-  { to: '/organizations', icon: '06', label: 'Organizations' },
-  { to: '/settings',      icon: '07', label: 'Settings' },
-  { to: '/logs',          icon: '08', label: 'Audit Logs' },
+  { to: '/dashboard',     Icon: IconActivity,    label: 'Dashboard' },
+  { to: '/users',         Icon: IconUsers,        label: 'Users' },
+  { to: '/sessions',      Icon: IconShieldCheck,  label: 'Active Sessions' },
+  { to: '/roles',         Icon: IconStar,         label: 'Roles & Permissions' },
+  { to: '/applications',  Icon: IconCode,         label: 'Applications' },
+  { to: '/organizations', Icon: IconBuilding,     label: 'Organizations' },
+  { to: '/settings',      Icon: IconSettings,     label: 'Settings' },
+  { to: '/logs',          Icon: IconClipboard,    label: 'Audit Logs' },
 ];
+
+function ThemeBtn() {
+  const [t, setT] = useState<Theme>(getTheme());
+  function cycle() {
+    const next: Theme = t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light';
+    setTheme(next); setT(next);
+  }
+  const Icon = t === 'light' ? IconSun : t === 'dark' ? IconMoon : IconMonitor;
+  return (
+    <button onClick={cycle} title="Toggle theme"
+      style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 8px',
+        border:'none', background:'transparent', cursor:'pointer',
+        color:'var(--muted)', fontSize:11, fontWeight:500 }}>
+      <Icon size={14} /> {t.charAt(0).toUpperCase() + t.slice(1)}
+    </button>
+  );
+}
 
 export function Layout() {
   const navigate = useNavigate();
   const [ready, setReady] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [adminName, setAdminName] = useState('');
   const token = localStorage.getItem('sa_admin_token');
+
   useEffect(() => {
     if (!token) { navigate('/login', { replace: true }); return; }
+    setAdminName(localStorage.getItem('sa_admin_name') ?? localStorage.getItem('sa_admin_email') ?? 'Admin');
     fetch('/api/admin/auth/session', { headers: { Authorization: `Bearer ${token}` } })
       .then(async (r) => {
         if (!r.ok) throw new Error('expired');
@@ -28,56 +57,108 @@ export function Layout() {
       })
       .catch(() => { localStorage.removeItem('sa_admin_token'); navigate('/login', { replace: true }); });
   }, [navigate, token]);
+
   useEffect(() => {
     if (!ready) return;
-    const timer = window.setInterval(() => setRemaining((value) => value === null ? null : Math.max(0, value - 1000)), 1000);
-    return () => window.clearInterval(timer);
+    const t = window.setInterval(() => setRemaining(v => v === null ? null : Math.max(0, v - 1000)), 1000);
+    return () => window.clearInterval(t);
   }, [ready]);
-  useEffect(() => { if (remaining === 0) { localStorage.removeItem('sa_admin_token'); navigate('/login', { replace: true }); } }, [remaining, navigate]);
+
+  useEffect(() => {
+    if (remaining === 0) { localStorage.removeItem('sa_admin_token'); navigate('/login', { replace: true }); }
+  }, [remaining, navigate]);
+
   async function logout() {
     await fetch('/api/admin/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token ?? ''}` } });
-    localStorage.removeItem('sa_admin_token'); navigate('/login', { replace: true });
+    localStorage.removeItem('sa_admin_token');
+    navigate('/login', { replace: true });
   }
-  if (!ready) return <div style={{ padding: 40, fontFamily: 'sans-serif' }}>Checking admin session…</div>;
+
+  if (!ready) return (
+    <div style={{ minHeight:'100vh', display:'grid', placeItems:'center', background:'var(--bg)', color:'var(--muted)', fontFamily:'var(--font-sans)' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="var(--brand)" strokeWidth="2">
+          <circle cx="10" cy="10" r="8" strokeDasharray="40" strokeDashoffset="20" style={{ animation:'spin .8s linear infinite', transformOrigin:'center' }}/>
+        </svg>
+        Verifying session…
+      </div>
+    </div>
+  );
+
+  const mins = remaining !== null ? Math.floor(remaining / 60000) : 0;
+  const secs = remaining !== null ? Math.floor((remaining % 60000) / 1000) : 0;
+  const expiringSoon = remaining !== null && remaining < 300_000;
+
   return (
-    <div className="console-layout" style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+    <div className="console-layout">
       {/* Sidebar */}
       <aside className="console-sidebar">
-        <div style={{ padding: '24px 20px 20px', borderBottom: '1px solid #2c2c2e' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        {/* Brand */}
+        <div style={{ padding:'20px 20px 16px', borderBottom:'1px solid var(--border-2)' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:10 }}>
             <div style={{
-              width: 32, height: 32, borderRadius: 8, background: '#6139F5',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 700, fontSize: 14,
-            }}>SA</div>
+              width:36, height:36, borderRadius:10,
+              background:'linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)',
+              display:'flex', alignItems:'center', justifyContent:'center',
+              boxShadow:'0 4px 12px rgba(97,57,245,.4)', flexShrink:0,
+            }}>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round">
+                <path d="M10 2L4 5v5c0 3.5 2.5 6.3 6 7 3.5-.7 6-3.5 6-7V5l-6-3z"/>
+                <path d="M7 10l2 2 4-4"/>
+              </svg>
+            </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>SecureAuth</div>
-              <div style={{ fontSize: 11, color: '#8e8e93' }}>Admin Console</div>
+              <div style={{ fontWeight:700, fontSize:15, letterSpacing:'-0.02em', color:'var(--text)' }}>SecureAuth</div>
+              <div style={{ fontSize:11, color:'var(--muted)', marginTop:1 }}>Admin Console</div>
             </div>
           </div>
         </div>
-        <nav style={{ padding: '12px 0', flex: 1 }}>
-          {nav.map(({ to, icon, label }) => (
-            <NavLink key={to} to={to} style={({ isActive }) => ({
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '10px 20px', textDecoration: 'none', fontSize: 14,
-              color: isActive ? '#fff' : '#8e8e93',
-              background: isActive ? 'rgba(97,57,245,.25)' : 'transparent',
-              borderLeft: isActive ? '3px solid #6139F5' : '3px solid transparent',
-              transition: 'all .15s',
-            })}>
-              <span aria-hidden="true" style={{ width: 20, textAlign: 'center', fontSize: 12, fontWeight: 700 }}>{icon}</span>
-              <span>{label}</span>
+
+        {/* Nav */}
+        <nav style={{ padding:'8px 0', flex:1, overflowY:'auto' }}>
+          {nav.map(({ to, Icon, label }) => (
+            <NavLink key={to} to={to}
+              style={({ isActive }) => ({
+                display:'flex', alignItems:'center', gap:10,
+                padding:'9px 20px', textDecoration:'none',
+                fontSize:13, fontWeight: isActive ? 600 : 400,
+                color: isActive ? 'var(--brand)' : 'var(--muted)',
+                background: isActive ? 'var(--brand-light)' : 'transparent',
+                borderLeft: `3px solid ${isActive ? 'var(--brand)' : 'transparent'}`,
+                transition:'all var(--transition)',
+              })}>
+              <Icon size={16} />
+              {label}
             </NavLink>
           ))}
         </nav>
-        <div className="console-footer" style={{ padding: '16px 20px', borderTop: '1px solid #2c2c2e', fontSize: 11, color: '#636366' }}>
-          <div>Session <strong style={{ color: remaining !== null && remaining < 120000 ? '#ffb84d' : '#fff' }}>{remaining === null ? '—' : `${Math.floor(remaining / 60000)}m ${Math.floor((remaining % 60000) / 1000)}s`}</strong></div>
-          <button aria-label="Sign out of admin console" onClick={logout} style={{ marginTop: 8, padding: 0, border: 0, background: 'none', color: '#a9a9b0', cursor: 'pointer', fontSize: 11 }}>Sign out</button>
+
+        {/* Footer */}
+        <div style={{ padding:'12px 20px', borderTop:'1px solid var(--border-2)' }}>
+          {/* Admin name */}
+          <div style={{ fontSize:12, fontWeight:600, color:'var(--text-2)', marginBottom:4, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+            {adminName}
+          </div>
+          {/* Session timer */}
+          <div style={{ fontSize:11, color: expiringSoon ? 'var(--warning)' : 'var(--muted)', marginBottom:8 }}>
+            Session: <strong style={{ color: expiringSoon ? 'var(--warning)' : 'var(--text)' }}>
+              {mins}m {secs}s
+            </strong>
+          </div>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+            <ThemeBtn />
+            <button onClick={logout} style={{
+              display:'flex', alignItems:'center', gap:5,
+              padding:'5px 8px', border:'none', background:'transparent',
+              cursor:'pointer', color:'var(--muted)', fontSize:11, fontWeight:500,
+            }}>
+              <IconLogOut size={13} /> Sign out
+            </button>
+          </div>
         </div>
       </aside>
 
-      {/* Main content */}
+      {/* Main */}
       <main className="console-main">
         <Outlet />
       </main>

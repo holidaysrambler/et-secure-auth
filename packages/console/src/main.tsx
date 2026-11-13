@@ -1,6 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { initTheme } from './lib/theme.js';
+import './styles/tokens.css';
 import { Layout } from './components/Layout.js';
 import { DashboardPage } from './pages/Dashboard.js';
 import { UsersPage } from './pages/Users.js';
@@ -11,6 +13,8 @@ import { AuditLogPage } from './pages/AuditLog.js';
 import { AdminLoginPage } from './pages/AdminLogin.js';
 import { SessionsPage } from './pages/Sessions.js';
 import { SettingsPage } from './pages/Settings.js';
+
+initTheme();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

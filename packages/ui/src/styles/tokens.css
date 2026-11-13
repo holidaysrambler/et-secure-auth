@@ -1,0 +1,238 @@
+/* SecureAuth — Design Tokens */
+/* Geist / Inter / SF Pro stack — premium neutral typefaces */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+:root {
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+
+  /* Brand */
+  --brand:         #6139F5;
+  --brand-hover:   #4f2de0;
+  --brand-light:   #ede9ff;
+  --brand-dark:    #3b1fc8;
+
+  /* Radius */
+  --radius-sm:  6px;
+  --radius:    12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+
+  /* Shadow */
+  --shadow-sm: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+  --shadow:    0 4px 16px rgba(0,0,0,.08), 0 1px 4px rgba(0,0,0,.04);
+  --shadow-lg: 0 20px 60px rgba(0,0,0,.12), 0 4px 16px rgba(0,0,0,.06);
+
+  /* Transitions */
+  --transition: 150ms cubic-bezier(.4,0,.2,1);
+  --transition-slow: 300ms cubic-bezier(.4,0,.2,1);
+}
+
+/* ── Light Theme ──────────────────────────────────────────── */
+[data-theme="light"], :root {
+  --bg:          #f5f5f7;
+  --bg-elevated: #ffffff;
+  --surface:     #ffffff;
+  --surface-2:   #f5f5f7;
+  --surface-3:   #ebebef;
+  --border:      #d2d2d7;
+  --border-2:    #e5e5ea;
+  --text:        #1d1d1f;
+  --text-2:      #3c3c43;
+  --muted:       #6e6e73;
+  --muted-2:     #8e8e93;
+  --error:       #d93025;
+  --error-bg:    #fce8e6;
+  --success:     #1e8e3e;
+  --success-bg:  #e6f4ea;
+  --warning:     #ea8600;
+  --warning-bg:  #fff8e6;
+  --info:        #1a73e8;
+  --info-bg:     #e8f0fe;
+
+  /* Input */
+  --input-bg:    #ffffff;
+  --input-border: #d2d2d7;
+  --input-focus: #6139F5;
+
+  /* Glass (light — subtle) */
+  --glass-bg:      rgba(255,255,255,0.72);
+  --glass-border:  rgba(255,255,255,0.90);
+  --glass-blur:    saturate(180%) blur(20px);
+  --glass-shadow:  0 8px 32px rgba(0,0,0,0.10);
+}
+
+/* ── Dark Theme ───────────────────────────────────────────── */
+[data-theme="dark"] {
+  --bg:          #0a0a0b;
+  --bg-elevated: #141415;
+  --surface:     #1c1c1e;
+  --surface-2:   #2c2c2e;
+  --surface-3:   #3a3a3c;
+  --border:      #3a3a3c;
+  --border-2:    #2c2c2e;
+  --text:        #f5f5f7;
+  --text-2:      #d1d1d6;
+  --muted:       #8e8e93;
+  --muted-2:     #636366;
+  --error:       #ff453a;
+  --error-bg:    rgba(255,69,58,.15);
+  --success:     #30d158;
+  --success-bg:  rgba(48,209,88,.15);
+  --warning:     #ffd60a;
+  --warning-bg:  rgba(255,214,10,.12);
+  --info:        #0a84ff;
+  --info-bg:     rgba(10,132,255,.15);
+
+  --input-bg:    #2c2c2e;
+  --input-border: #3a3a3c;
+  --input-focus: #7958ff;
+
+  /* Glass (dark — frosted) */
+  --glass-bg:      rgba(28,28,30,0.78);
+  --glass-border:  rgba(255,255,255,0.08);
+  --glass-blur:    saturate(180%) blur(28px);
+  --glass-shadow:  0 8px 40px rgba(0,0,0,0.60);
+}
+
+/* ── Base ─────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background var(--transition-slow), color var(--transition-slow);
+}
+
+/* ── Glass Card (Electron/iOS) ────────────────────────────── */
+.glass-card {
+  background: var(--glass-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+
+/* ── Auth page wrapper ────────────────────────────────────── */
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+/* Electron/iOS: gradient background for glassmorphism */
+.glass-mode .auth-page {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% -10%, rgba(97,57,245,.35) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 50% at 90% 100%, rgba(0,120,255,.25) 0%, transparent 70%),
+    var(--bg);
+}
+
+/* ── Card ─────────────────────────────────────────────────── */
+.auth-card {
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  padding: 40px 36px;
+  width: 100%;
+  max-width: 420px;
+  border: 1px solid var(--border-2);
+}
+
+/* ── Button ────────────────────────────────────────────────── */
+.btn-primary {
+  width: 100%;
+  padding: 13px 20px;
+  background: var(--brand);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  font-size: 15px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  margin-top: 10px;
+  transition: background var(--transition), transform var(--transition), box-shadow var(--transition);
+  letter-spacing: -0.01em;
+}
+.btn-primary:hover:not(:disabled) { background: var(--brand-hover); transform: translateY(-1px); box-shadow: 0 4px 16px rgba(97,57,245,.35); }
+.btn-primary:active:not(:disabled) { transform: translateY(0); }
+.btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.btn-secondary {
+  width: 100%;
+  padding: 11px 20px;
+  background: transparent;
+  color: var(--brand);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  margin-top: 8px;
+  transition: all var(--transition);
+}
+.btn-secondary:hover { background: var(--brand-light); border-color: var(--brand); }
+
+/* ── Input ─────────────────────────────────────────────────── */
+.field-input {
+  width: 100%;
+  padding: 11px 14px;
+  background: var(--input-bg);
+  border: 1.5px solid var(--input-border);
+  border-radius: var(--radius);
+  font-size: 15px;
+  font-family: var(--font-sans);
+  color: var(--text);
+  outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.field-input:focus {
+  border-color: var(--input-focus);
+  box-shadow: 0 0 0 3px rgba(97,57,245,0.15);
+}
+.field-input::placeholder { color: var(--muted-2); }
+
+/* ── Status badge ─────────────────────────────────────────── */
+.status-online  { color: var(--success); }
+.status-offline { color: var(--error);   }
+.status-idle    { color: var(--muted);   }
+
+/* ── Console layout ───────────────────────────────────────── */
+.console-layout {
+  display: flex;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+}
+.console-sidebar {
+  width: 240px;
+  background: var(--surface);
+  border-right: 1px solid var(--border-2);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.console-main {
+  flex: 1;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+/* ── Scrollbar (webkit) ────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted-2); }

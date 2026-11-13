@@ -209,6 +209,10 @@ export function onStatusChange(fn: (status: ConnectionStatus) => void): () => vo
   };
 }
 
-export function getStatus(): ConnectionStatus {
-  return currentStatus;
+/** Build auth headers for API calls — includes Bearer token from localStorage */
+export function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('sa_admin_token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
 }

@@ -6,6 +6,14 @@ import { SignUpPage } from './pages/SignUp.js';
 import { MfaPage } from './pages/Mfa.js';
 import { MfaEnrollPage } from './pages/MfaEnroll.js';
 import { ForgotPasswordPage } from './pages/ForgotPassword.js';
+import { initTheme } from './lib/theme.js';
+import { startStatusMonitoring } from './lib/connection.js';
+import './styles/tokens.css';
+
+// Initialise theme before first render (prevents FOUC)
+initTheme();
+// Start monitoring server status every 10s
+startStatusMonitoring(10_000);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

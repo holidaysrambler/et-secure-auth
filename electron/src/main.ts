@@ -315,7 +315,7 @@ app.on('ready', async () => {
     alwaysOnTop: true, skipTaskbar: true,
     webPreferences: { nodeIntegration: false },
   });
-  splash.loadURL(`data:text/html,<html><body style="margin:0;background:#1c1c1e;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;color:#fff;border-radius:16px"><div style="font-size:40px;margin-bottom:12px">🔐</div><div style="font-size:22px;font-weight:700">SecureAuth</div><div style="font-size:13px;color:#8e8e93;margin-top:8px">Starting services…</div></body></html>`);
+  splash.loadURL(`data:text/html,<html><body style="margin:0;background:linear-gradient(135deg,#1c1c1e 0%,#0a0a0b 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;color:#fff;border-radius:16px;-webkit-backdrop-filter:blur(20px)"><div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#6139F5,#3b1fc8);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(97,57,245,.5);margin-bottom:14px"><svg width=24 height=24 viewBox='0 0 20 20' fill=none stroke=white stroke-width=2 stroke-linecap=round><path d='M10 2L4 5v5c0 3.5 2.5 6.3 6 7 3.5-.7 6-3.5 6-7V5l-6-3z'/><path d='M7 10l2 2 4-4'/></svg></div><div style="font-size:20px;font-weight:700;letter-spacing:-.02em">SecureAuth</div><div style="font-size:12px;color:#8e8e93;margin-top:6px">Starting services…</div></body></html>`);
 
   try { await startCoreServer(); } catch (err) { console.error('Core failed:', err); }
   splash.close();
