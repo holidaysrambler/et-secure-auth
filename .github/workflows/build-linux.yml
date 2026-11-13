@@ -28,14 +28,14 @@ jobs:
             $(apt-cache show libwebkit2gtk-4.1-dev &>/dev/null && echo libwebkit2gtk-4.1-dev || echo libwebkit2gtk-4.0-dev)
 
       - name: Install root dependencies
-        run: npm ci
+        run: npm install --legacy-peer-deps
 
       - name: Build packages (schemas → shared → core → ui → console)
         run: npm run build
 
       - name: Install Electron dependencies
         working-directory: electron
-        run: npm ci
+        run: npm install --legacy-peer-deps
 
       - name: Build Electron TypeScript
         working-directory: electron

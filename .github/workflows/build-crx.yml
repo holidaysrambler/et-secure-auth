@@ -20,7 +20,7 @@ jobs:
           cache: 'npm'
 
       - name: Install root dependencies
-        run: npm ci
+        run: npm install --legacy-peer-deps
 
       - name: Build console UI (the extension popup/panel)
         run: |
