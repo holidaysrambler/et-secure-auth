@@ -138,6 +138,8 @@ app.use('/api/roles',          rolesRouter);
 app.use('/api/resources',      resourcesRouter);
 app.use('/api/organizations',  organizationsRouter);
 app.use('/api/logs',           auditLogRouter);
+// Sync route must be accessible without auth (offline devices sync when they come back online)
+app.use('/api/audit',          auditLogRouter);
 app.use('/api/admin/auth',     authLimiter, adminAuthRouter);
 app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);

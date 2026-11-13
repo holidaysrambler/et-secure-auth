@@ -10,6 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { query } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
 import { requireAuth } from '../middleware/auth.js';
+import { appendLedger } from '../ledger/chain.js';
 
 const router = Router();
 
@@ -48,6 +49,29 @@ export async function writeLog(params: WriteLogParams): Promise<void> {
     ],
   );
 }
+
+// ── POST /sync — Sync offline audit entries from devices ─────
+router.post('/sync', async (req: Request, res: Response) => {
+  const { entries } = req.body as { entries?: Array<{ event: string; timestamp: string; payload: Record<string, unknown> }> };
+
+  if (!entries || !Array.isArray(entries)) {
+    res.status(400).json({ error: 'entries array required' });
+    return;
+  }
+
+  let synced = 0;
+  for (const entry of entries) {
+    try {
+      await appendLedger({
+        eventKey: `OfflineSync.${entry.event}`,
+        payload: { ...entry.payload, originalTimestamp: entry.timestamp },
+      });
+      synced++;
+    } catch { /* continue on error */ }
+  }
+
+  res.json({ success: true, synced, total: entries.length });
+});
 
 // ── Read Logs ─────────────────────────────────────────────────
 

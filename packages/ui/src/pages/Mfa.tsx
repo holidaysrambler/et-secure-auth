@@ -20,15 +20,12 @@ const nativePlatform: string = isNative
   ? (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform()
   : '';
 
-function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = localStorage.getItem('sa_admin_token');
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
+import {
+  checkServerStatus, getServerConfig, authHeaders, apiUrl,
+} from '../lib/connection.js';
 
 async function completeMfa(interactionUid: string, redirectUri: string) {
-  await fetch('/api/experience/sign-in/consent', {
+  await fetch(apiUrl('/api/experience/sign-in/consent'), {
     method: 'POST',
     headers: authHeaders(),
     credentials: 'include',
@@ -78,7 +75,7 @@ export function MfaPage() {
     }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/totp/validate', {
+      const res = await fetch(apiUrl('/api/experience/mfa/totp/validate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         credentials: 'include',
@@ -95,7 +92,7 @@ export function MfaPage() {
     setError(null); setLoading(true);
     try {
       const { startAuthentication } = await import('@simplewebauthn/browser');
-      const beginRes = await fetch('/api/experience/mfa/webauthn/authenticate/begin', {
+      const beginRes = await fetch(apiUrl('/api/experience/mfa/webauthn/authenticate/begin'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify({}),
@@ -103,7 +100,7 @@ export function MfaPage() {
       if (!beginRes.ok) { setError('Failed to start security key authentication.'); return; }
       const opts = await beginRes.json();
       const assertion = await startAuthentication({ optionsJSON: opts });
-      const verifyRes = await fetch('/api/experience/mfa/webauthn/authenticate/complete', {
+      const verifyRes = await fetch(apiUrl('/api/experience/mfa/webauthn/authenticate/complete'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify(assertion),
@@ -123,7 +120,7 @@ export function MfaPage() {
       const deviceId = localStorage.getItem('secureauth_device_id');
       if (!deviceId) { setError('No biometric device enrolled on this device. Please enroll first.'); return; }
 
-      const challengeRes = await fetch('/api/experience/mfa/biometric/challenge', {
+      const challengeRes = await fetch(apiUrl('/api/experience/mfa/biometric/challenge'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify({ deviceId }),
@@ -140,7 +137,7 @@ export function MfaPage() {
         const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth');
         await BiometricAuth.authenticate({ reason: 'Sign in to SecureAuth' });
         // After biometric passes, sign challenge with Android Keystore key
-        const res = await fetch('/api/experience/mfa/biometric/native-sign', {
+        const res = await fetch(apiUrl('/api/experience/mfa/biometric/native-sign'), {
           method: 'POST', credentials: 'include',
           headers: authHeaders(),
           body: JSON.stringify({ deviceId, challenge }),
@@ -151,7 +148,7 @@ export function MfaPage() {
       } else if (isNative && nativePlatform === 'ios') {
         const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth');
         await BiometricAuth.authenticate({ reason: 'Sign in to SecureAuth' });
-        const res = await fetch('/api/experience/mfa/biometric/native-sign', {
+        const res = await fetch(apiUrl('/api/experience/mfa/biometric/native-sign'), {
           method: 'POST', credentials: 'include',
           headers: authHeaders(),
           body: JSON.stringify({ deviceId, challenge }),
@@ -162,7 +159,7 @@ export function MfaPage() {
       } else {
         // Web: use WebAuthn platform authenticator (Touch ID in Safari, Windows Hello in Chrome)
         const { startAuthentication } = await import('@simplewebauthn/browser');
-        const beginRes = await fetch('/api/experience/mfa/webauthn/authenticate/begin', {
+        const beginRes = await fetch(apiUrl('/api/experience/mfa/webauthn/authenticate/begin'), {
           method: 'POST', credentials: 'include',
           headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
           body: JSON.stringify({ userVerification: 'required', authenticatorType: 'platform' }),
@@ -172,7 +169,7 @@ export function MfaPage() {
         signature = JSON.stringify(assertion);
       }
 
-      const verifyRes = await fetch('/api/experience/mfa/biometric/verify', {
+      const verifyRes = await fetch(apiUrl('/api/experience/mfa/biometric/verify'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify({ deviceId, signature }),
@@ -189,7 +186,7 @@ export function MfaPage() {
   const sendOtp = async (method: 'email' | 'sms') => {
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/otp/send', {
+      const res = await fetch(apiUrl('/api/experience/mfa/otp/send'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify({ method }),
@@ -207,7 +204,7 @@ export function MfaPage() {
     if (!code || code.length < 6) { setError('Enter the 6-digit code.'); return; }
     setError(null); setSuccess(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/otp/verify', {
+      const res = await fetch(apiUrl('/api/experience/mfa/otp/verify'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify({ method, code: code.replace(/\s/g, '') }),
@@ -223,7 +220,7 @@ export function MfaPage() {
     if (!code) { setError('Enter your backup code.'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/backup-codes/verify', {
+      const res = await fetch(apiUrl('/api/experience/mfa/backup-codes/verify'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         body: JSON.stringify({ code: code.replace(/[\s-]/g, '') }),

@@ -16,12 +16,9 @@ const isNative = typeof (globalThis as unknown as { Capacitor?: { isNativePlatfo
   (globalThis as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor.isNativePlatform();
 
 // Get auth headers — sends admin token if available, or empty for interaction-based auth
-function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = localStorage.getItem('sa_admin_token');
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
+import {
+  checkServerStatus, getServerConfig, authHeaders, apiUrl,
+} from '../lib/connection.js';
 
 export function MfaEnrollPage() {
   const [step, setStep]           = useState<EnrollStep>('choose');
@@ -47,7 +44,7 @@ export function MfaEnrollPage() {
   const startTotpEnroll = async () => {
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/totp/bind', {
+      const res = await fetch(apiUrl('/api/experience/mfa/totp/bind'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
       });
@@ -65,7 +62,7 @@ export function MfaEnrollPage() {
     }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/totp/verify', {
+      const res = await fetch(apiUrl('/api/experience/mfa/totp/verify'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({ secret: totpSecret, code: code.replace(/\s/g, '') }),
@@ -83,14 +80,14 @@ export function MfaEnrollPage() {
     setError(null); setLoading(true);
     try {
       const { startRegistration } = await import('@simplewebauthn/browser');
-      const beginRes = await fetch('/api/experience/mfa/webauthn/register/begin', {
+      const beginRes = await fetch(apiUrl('/api/experience/mfa/webauthn/register/begin'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
       });
       if (!beginRes.ok) { setError('Failed to start registration.'); return; }
       const opts = await beginRes.json();
       const reg = await startRegistration({ optionsJSON: opts });
-      const completeRes = await fetch('/api/experience/mfa/webauthn/register/complete', {
+      const completeRes = await fetch(apiUrl('/api/experience/mfa/webauthn/register/complete'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify(reg),
@@ -125,7 +122,7 @@ export function MfaEnrollPage() {
         const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth');
         await BiometricAuth.authenticate({ reason: 'Enroll biometric for SecureAuth' });
         // Key generation happens server-side via native-enroll endpoint
-        const res = await fetch('/api/experience/mfa/biometric/native-enroll', {
+        const res = await fetch(apiUrl('/api/experience/mfa/biometric/native-enroll'), {
           method: 'POST', credentials: 'include',
           headers: authHeaders(),
           body: JSON.stringify({ deviceId, platform: (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform() }),
@@ -142,7 +139,7 @@ export function MfaEnrollPage() {
       const platform = isElectron ? 'windows'
         : (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform() as 'android' | 'ios';
 
-      const res = await fetch('/api/experience/mfa/biometric/enroll', {
+      const res = await fetch(apiUrl('/api/experience/mfa/biometric/enroll'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({
@@ -168,7 +165,7 @@ export function MfaEnrollPage() {
   const generateUsbKey = async () => {
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/usb/generate', {
+      const res = await fetch(apiUrl('/api/experience/mfa/usb/generate'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
       });
@@ -189,7 +186,7 @@ export function MfaEnrollPage() {
     if (!usbKeyHex) { setError('Generate a key first.'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/usb/enroll', {
+      const res = await fetch(apiUrl('/api/experience/mfa/usb/enroll'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({ rawKeyHex: usbKeyHex, label: 'USB Encryption Key' }),
@@ -207,7 +204,7 @@ export function MfaEnrollPage() {
     if (!email) { setError('Enter your email address.'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/otp/enroll', {
+      const res = await fetch(apiUrl('/api/experience/mfa/otp/enroll'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({ method: 'email', identifier: email }),
@@ -222,7 +219,7 @@ export function MfaEnrollPage() {
     if (!code) { setError('Enter the code.'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/otp/enroll/verify', {
+      const res = await fetch(apiUrl('/api/experience/mfa/otp/enroll/verify'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({ method: 'email', identifier: email, code }),
@@ -239,7 +236,7 @@ export function MfaEnrollPage() {
     if (!phone) { setError('Enter your phone number (e.g. +1234567890).'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/otp/enroll', {
+      const res = await fetch(apiUrl('/api/experience/mfa/otp/enroll'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({ method: 'sms', identifier: phone }),
@@ -254,7 +251,7 @@ export function MfaEnrollPage() {
     if (!code) { setError('Enter the code.'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/mfa/otp/enroll/verify', {
+      const res = await fetch(apiUrl('/api/experience/mfa/otp/enroll/verify'), {
         method: 'POST', credentials: 'include',
         headers: authHeaders(),
         body: JSON.stringify({ method: 'sms', identifier: phone, code }),

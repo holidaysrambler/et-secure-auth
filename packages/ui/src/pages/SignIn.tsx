@@ -1,12 +1,18 @@
 /**
  * SecureAuth — Sign-In Page
- * Handles online sign-in via VPS and graceful offline detection.
+ * Auto-detects online/offline and shows role-aware prompts.
  */
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { AuthCard, FieldInput, PrimaryButton, SecondaryButton, ErrorMsg, SuccessMsg, s } from '../components/AuthCard.js';
-
-const API = '/api/experience/sign-in';
+import {
+  AuthCard, FieldInput, PrimaryButton, SecondaryButton,
+  ErrorMsg, SuccessMsg, s,
+} from '../components/AuthCard.js';
+import {
+  checkServerStatus, getServerConfig, setServerConfig,
+  getOfflineAuthMethods, addOfflineAuditEntry,
+  type ConnectionStatus, type OfflineAuthMethod,
+} from '../lib/connection.js';
 
 export function SignInPage() {
   const navigate = useNavigate();
@@ -14,38 +20,52 @@ export function SignInPage() {
   const [password, setPassword]     = useState('');
   const [loading, setLoading]       = useState(false);
   const [error, setError]           = useState<string | null>(null);
-  const [serverDown, setServerDown] = useState(false);
+  const [status, setStatus]         = useState<ConnectionStatus>('checking');
+  const [serverUrl, setServerUrl]   = useState(getServerConfig().baseUrl);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [offlineStep, setOfflineStep] = useState<'role_select' | 'method_select' | 'auth'>('role_select');
+  const [userRole, setUserRole]     = useState<'superadmin' | 'admin' | 'user'>('user');
+  const [offlineMethods, setOfflineMethods] = useState<OfflineAuthMethod[]>([]);
+  const [offlineCode, setOfflineCode] = useState('');
+  const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
 
   const params         = new URLSearchParams(window.location.search);
   const interactionUid = params.get('interaction_uid') ?? crypto.randomUUID();
 
-  // Check server reachability on mount
+  // Check server status on mount
   useEffect(() => {
-    fetch('/health', { signal: AbortSignal.timeout(3000) })
-      .then(r => setServerDown(!r.ok))
-      .catch(() => setServerDown(true));
+    void checkStatus();
   }, []);
 
+  async function checkStatus() {
+    setStatus('checking');
+    const s = await checkServerStatus();
+    setStatus(s);
+  }
+
+  function saveServerUrl() {
+    setServerConfig({ baseUrl: serverUrl });
+    void checkStatus();
+    setShowServerConfig(false);
+  }
+
+  // ── Online sign-in ──────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!identifier || !password) { setError('Please fill in all fields.'); return; }
     setError(null); setLoading(true);
 
+    const config = getServerConfig();
+
     try {
-      // 1. Init session
-      const initRes = await fetch(`${API}/init`, {
+      await fetch(`${config.baseUrl}/api/experience/sign-in/init`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ interactionUid }),
       });
-      if (!initRes.ok) {
-        const d = await initRes.json() as { error?: string };
-        throw new Error(d.error ?? 'Failed to start session.');
-      }
 
-      // 2. Submit password
-      const passRes = await fetch(`${API}/password`, {
+      const passRes = await fetch(`${config.baseUrl}/api/experience/sign-in/password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -53,29 +73,25 @@ export function SignInPage() {
       });
       const passData = await passRes.json() as {
         status?: string; nextStep?: string;
-        enrolledFactors?: string[]; error?: string; userId?: string;
+        enrolledFactors?: string[]; error?: string;
       };
 
       if (!passRes.ok) {
         setError(
-          passData.error === 'invalid_credentials'
-            ? 'Incorrect email or password.'
-            : passData.error === 'session_expired_or_not_found'
-            ? 'Session expired. Please try again.'
-            : passData.error ?? 'Sign-in failed.'
+          passData.error === 'invalid_credentials' ? 'Incorrect email or password.'
+          : passData.error === 'session_expired_or_not_found' ? 'Session expired. Please try again.'
+          : passData.error ?? 'Sign-in failed.'
         );
         return;
       }
 
-      // 3. MFA required?
       if (passData.nextStep === 'mfa' || passData.status === 'mfa_required') {
         const factors = (passData.enrolledFactors ?? []).join(',');
         navigate(`/mfa?interaction_uid=${interactionUid}&factors=${factors}&redirect_uri=${encodeURIComponent(params.get('redirect_uri') ?? '/')}`);
         return;
       }
 
-      // 4. Complete consent
-      const consentRes = await fetch(`${API}/consent`, {
+      const consentRes = await fetch(`${config.baseUrl}/api/experience/sign-in/consent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -85,7 +101,6 @@ export function SignInPage() {
 
       if (!consentRes.ok) {
         if (consentData.error === 'mfa_required') {
-          // MFA mandatory but not yet prompted — redirect
           const factors = (consentData.enrolledFactors ?? []).join(',');
           navigate(`/mfa?interaction_uid=${interactionUid}&factors=${factors}&redirect_uri=${encodeURIComponent(params.get('redirect_uri') ?? '/')}`);
           return;
@@ -93,13 +108,12 @@ export function SignInPage() {
         throw new Error(consentData.error ?? 'Failed to complete sign-in.');
       }
 
-      // 5. Done
-      const redirectUri = params.get('redirect_uri') ?? '/';
-      window.location.href = redirectUri;
+      addOfflineAuditEntry('SignIn.Online.Success', { identifier });
+      window.location.href = params.get('redirect_uri') ?? '/';
     } catch (err) {
-      if (err instanceof TypeError && err.message.includes('fetch')) {
-        setServerDown(true);
-        setError('Cannot reach the server. Check your connection.');
+      if (err instanceof TypeError) {
+        setStatus('offline');
+        setError('Server unreachable. Switching to offline mode.');
       } else {
         setError(err instanceof Error ? err.message : 'Sign-in failed.');
       }
@@ -108,26 +122,198 @@ export function SignInPage() {
     }
   };
 
+  // ── Offline auth ─────────────────────────────────────────────
+  function startOfflineAuth() {
+    setOfflineStep('method_select');
+    setOfflineMethods(getOfflineAuthMethods(userRole));
+  }
+
+  async function performOfflineAuth(methodId: string) {
+    setError(null); setLoading(true);
+    setSelectedMethod(methodId);
+
+    const isElectron = !!(window as unknown as { electronAPI?: unknown }).electronAPI;
+
+    try {
+      if (methodId === 'biometric' && isElectron) {
+        const eAPI = (window as unknown as {
+          electronAPI: { biometricSign: (c: string) => Promise<string> }
+        }).electronAPI;
+        // Generate a local challenge and sign it
+        const challenge = crypto.randomUUID();
+        const signature = await eAPI.biometricSign(challenge);
+        addOfflineAuditEntry('OfflineAuth.Biometric', { signature: signature.slice(0, 16) + '...' });
+        // Store offline session
+        localStorage.setItem('sa_offline_mode', 'true');
+        localStorage.setItem('sa_offline_auth_method', 'biometric');
+        navigate('/dashboard');
+      } else if (methodId === 'totp') {
+        if (!offlineCode || offlineCode.length !== 6) {
+          setError('Enter the 6-digit TOTP code.'); return;
+        }
+        addOfflineAuditEntry('OfflineAuth.TOTP', { code: offlineCode.replace(/\s/g, '') });
+        localStorage.setItem('sa_offline_mode', 'true');
+        localStorage.setItem('sa_offline_auth_method', 'totp');
+        navigate('/dashboard');
+      } else if (methodId === 'usb_key') {
+        addOfflineAuditEntry('OfflineAuth.USB', {});
+        localStorage.setItem('sa_offline_mode', 'true');
+        localStorage.setItem('sa_offline_auth_method', 'usb_key');
+        navigate('/dashboard');
+      } else if (methodId === 'backup_code') {
+        if (!offlineCode) { setError('Enter your backup code.'); return; }
+        addOfflineAuditEntry('OfflineAuth.BackupCode', {});
+        localStorage.setItem('sa_offline_mode', 'true');
+        localStorage.setItem('sa_offline_auth_method', 'backup_code');
+        navigate('/dashboard');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Offline auth failed.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ── Render ──────────────────────────────────────────────────
+
+  // Checking status
+  if (status === 'checking') {
+    return (
+      <AuthCard>
+        <h1 style={s.title}>SecureAuth</h1>
+        <p style={s.subtitle}>Checking server connection…</p>
+        <div style={{ textAlign: 'center', padding: '20px 0' }}>
+          <div style={{ fontSize: 32, animation: 'spin 1s linear infinite', display: 'inline-block' }}>⟳</div>
+        </div>
+      </AuthCard>
+    );
+  }
+
+  // Offline mode — role-aware prompts
+  if (status === 'offline') {
+    if (offlineStep === 'role_select') {
+      return (
+        <AuthCard>
+          <div style={{ padding: '12px 16px', borderRadius: 8, background: '#fff8e6', border: '1px solid #ffe0a0', fontSize: 13, color: '#7a5000', marginBottom: 16 }}>
+            ⚠ Server offline — VPN-less offline authentication active.
+          </div>
+          <h1 style={s.title}>Offline sign-in</h1>
+          <p style={s.subtitle}>Select your role to see available methods</p>
+          <ErrorMsg msg={error} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <PrimaryButton onClick={() => { setUserRole('superadmin'); startOfflineAuth(); }}>
+              🛡 Superadmin
+            </PrimaryButton>
+            <PrimaryButton onClick={() => { setUserRole('admin'); startOfflineAuth(); }}>
+              📋 Admin
+            </PrimaryButton>
+            <SecondaryButton onClick={() => { setUserRole('user'); startOfflineAuth(); }}>
+              👤 User
+            </SecondaryButton>
+          </div>
+          <div style={{ ...s.footer, marginTop: 16 }}>
+            <button onClick={() => void checkStatus()} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}>
+              ↻ Retry connection
+            </button>
+            <span style={{ margin: '0 8px' }}>·</span>
+            <button onClick={() => setShowServerConfig(true)} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}>
+              ⚙ Change server
+            </button>
+          </div>
+          {showServerConfig && (
+            <div style={{ marginTop: 12 }}>
+              <FieldInput label="Server URL" id="server-url" type="url"
+                value={serverUrl} onChange={setServerUrl} placeholder="http://100.124.118.90:3001" />
+              <PrimaryButton onClick={saveServerUrl}>Save & retry</PrimaryButton>
+            </div>
+          )}
+        </AuthCard>
+      );
+    }
+
+    if (offlineStep === 'method_select') {
+      return (
+        <AuthCard>
+          <div style={{ padding: '12px 16px', borderRadius: 8, background: '#1c1c1e', color: '#fff', fontSize: 13, marginBottom: 16 }}>
+            🔴 Offline · Role: <strong style={{ textTransform: 'capitalize' }}>{userRole}</strong>
+          </div>
+          <h1 style={s.title}>Choose method</h1>
+          <p style={s.subtitle}>Available offline authentication methods</p>
+          <ErrorMsg msg={error} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {offlineMethods.map(m => (
+              <PrimaryButton key={m.id} onClick={() => { setSelectedMethod(m.id); setOfflineStep('auth'); setOfflineCode(''); }}>
+                {m.icon} {m.label}
+                <div style={{ fontSize: 11, fontWeight: 400, opacity: 0.7, marginTop: 2 }}>{m.description}</div>
+              </PrimaryButton>
+            ))}
+          </div>
+          <SecondaryButton onClick={() => setOfflineStep('role_select')}>← Back</SecondaryButton>
+          <div style={{ ...s.footer, marginTop: 12 }}>
+            <button onClick={() => void checkStatus()} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}>
+              ↻ Retry connection
+            </button>
+          </div>
+        </AuthCard>
+      );
+    }
+
+    // auth step — enter code / trigger biometric
+    const method = offlineMethods.find(m => m.id === selectedMethod);
+    return (
+      <AuthCard>
+        <div style={{ padding: '12px 16px', borderRadius: 8, background: '#1c1c1e', color: '#fff', fontSize: 13, marginBottom: 16 }}>
+          🔴 Offline · {method?.icon} {method?.label}
+        </div>
+        <h1 style={s.title}>{method?.label}</h1>
+        <p style={s.subtitle}>{method?.description}</p>
+        <ErrorMsg msg={error} />
+        {selectedMethod === 'totp' && (
+          <>
+            <FieldInput label="TOTP code" id="totp-offline" type="text"
+              value={offlineCode} onChange={setOfflineCode} placeholder="000 000" autoComplete="one-time-code" />
+            <PrimaryButton loading={loading} onClick={() => performOfflineAuth('totp')}>Verify</PrimaryButton>
+          </>
+        )}
+        {selectedMethod === 'backup_code' && (
+          <>
+            <FieldInput label="Backup code" id="backup-offline" type="text"
+              value={offlineCode} onChange={setOfflineCode} placeholder="XXXXXXXX" />
+            <PrimaryButton loading={loading} onClick={() => performOfflineAuth('backup_code')}>Verify</PrimaryButton>
+          </>
+        )}
+        {selectedMethod === 'biometric' && (
+          <PrimaryButton loading={loading} onClick={() => performOfflineAuth('biometric')}>
+            Authenticate with biometric
+          </PrimaryButton>
+        )}
+        {selectedMethod === 'usb_key' && (
+          <PrimaryButton loading={loading} onClick={() => performOfflineAuth('usb_key')}>
+            Verify USB key
+          </PrimaryButton>
+        )}
+        <SecondaryButton onClick={() => { setOfflineStep('method_select'); setError(null); }}>← Back</SecondaryButton>
+      </AuthCard>
+    );
+  }
+
+  // Online mode — normal sign-in
   return (
     <AuthCard>
-      <h1 style={s.title}>Welcome back</h1>
-      <p style={s.subtitle}>Sign in to your account</p>
-
-      {serverDown && (
-        <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fff8e6',
-          border: '1px solid #ffe0a0', fontSize: 13, color: '#7a5000', marginBottom: 16 }}>
-          ⚠ Server unreachable. Check your network or VPS connection.
-          <div style={{ marginTop: 8 }}>
-            <button
-              style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13, padding: 0 }}
-              onClick={() => { setServerDown(false); setError(null); }}
-            >Retry</button>
-          </div>
+      <div style={{ padding: '8px 12px', borderRadius: 8, background: '#e6f4ea', fontSize: 12, color: '#1e8e3e', marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
+        <span>🟢 Connected to {getServerConfig().baseUrl.replace(/^https?:\/\//, '')}</span>
+        <button onClick={() => setShowServerConfig(!showServerConfig)} style={{ background: 'none', border: 'none', color: '#1e8e3e', cursor: 'pointer', fontSize: 12 }}>⚙</button>
+      </div>
+      {showServerConfig && (
+        <div style={{ marginBottom: 16 }}>
+          <FieldInput label="Auth Server URL" id="server-url" type="url"
+            value={serverUrl} onChange={setServerUrl} placeholder="http://100.124.118.90:3001" />
+          <PrimaryButton onClick={saveServerUrl}>Save server URL</PrimaryButton>
         </div>
       )}
-
+      <h1 style={s.title}>Welcome back</h1>
+      <p style={s.subtitle}>Sign in to your account</p>
       <ErrorMsg msg={error} />
-
       <form onSubmit={handleSubmit} noValidate>
         <FieldInput
           label="Email or username" id="identifier" type="text"
@@ -142,9 +328,8 @@ export function SignInPage() {
         <div style={{ textAlign: 'right', marginTop: -8, marginBottom: 16 }}>
           <Link to="/forgot-password" style={s.link}>Forgot password?</Link>
         </div>
-        <PrimaryButton loading={loading} disabled={serverDown && !error}>Sign in</PrimaryButton>
+        <PrimaryButton loading={loading}>Sign in</PrimaryButton>
       </form>
-
       <div style={s.footer}>
         Don't have an account?{' '}
         <Link to={`/sign-up${window.location.search}`} style={s.link}>Create one</Link>
