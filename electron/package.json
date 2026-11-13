@@ -81,7 +81,12 @@
     "linux": {
       "target": "AppImage",
       "category": "Security"
-    }
+    },
+    "publish": null
   },
-  "optionalDependencies": {}
+  "optionalDependencies": {},
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tukitattu/et-secure-auth"
+  }
 }
