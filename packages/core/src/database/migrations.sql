@@ -353,3 +353,89 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_token ON admin_sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiry ON admin_sessions(expires_at);
+
+
+-- ── USB Hardware Tokens ───────────────────────────────────────
+-- Stores both FIDO2/U2F keys (via WebAuthn) and symmetric USB encryption keys.
+CREATE TABLE IF NOT EXISTS usb_tokens (
+  id              VARCHAR(21)  PRIMARY KEY,
+  user_id         VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_type      VARCHAR(16)  NOT NULL CHECK (token_type IN ('fido2','symmetric')),
+  label           VARCHAR(256),
+  -- fido2: references mfa_factors.webauthn_credential_id
+  webauthn_factor_id VARCHAR(21) REFERENCES mfa_factors(id) ON DELETE SET NULL,
+  -- symmetric: SHA-256(raw_aes_key) — raw key stored only on USB drive
+  key_hash        VARCHAR(64)  UNIQUE,
+  usb_vendor_id   VARCHAR(8),  -- e.g. '1050' (Yubico)
+  usb_product_id  VARCHAR(8),  -- e.g. '0407' (YubiKey 5 NFC)
+  aaguid          VARCHAR(36),
+  transports      TEXT[]       NOT NULL DEFAULT '{"usb"}',
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  last_used_at    TIMESTAMPTZ,
+  revoked_at      TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_usb_tokens_user   ON usb_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_usb_tokens_hash   ON usb_tokens(key_hash) WHERE key_hash IS NOT NULL;
+
+-- ── Device Biometric Keys ─────────────────────────────────────
+-- Stores the ECDSA P-256 public key for each enrolled biometric device.
+-- The private key never leaves the device's TEE / Secure Enclave.
+CREATE TABLE IF NOT EXISTS device_keys (
+  id                   VARCHAR(21)  PRIMARY KEY,
+  user_id              VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_id            VARCHAR(128) NOT NULL,
+  device_name          VARCHAR(256),
+  platform             VARCHAR(16)  NOT NULL
+                       CHECK (platform IN ('android','ios','windows','linux','macos')),
+  algorithm            VARCHAR(8)   NOT NULL DEFAULT 'ES256'
+                       CHECK (algorithm IN ('ES256','RS256')),
+  public_key_spki_b64  TEXT         NOT NULL,  -- SPKI base64 of ECDSA P-256 public key
+  attestation          JSONB,                   -- optional platform attestation statement
+  enrolled_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  last_used_at         TIMESTAMPTZ,
+  revoked_at           TIMESTAMPTZ,
+  UNIQUE(user_id, device_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_device_keys_user   ON device_keys(user_id);
+CREATE INDEX IF NOT EXISTS idx_device_keys_device ON device_keys(device_id);
+
+-- ── Offline Admin Sessions ────────────────────────────────────
+-- Records offline admin authentications for later sync to server audit log.
+CREATE TABLE IF NOT EXISTS offline_sessions (
+  id            VARCHAR(36)  PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  admin_user_id VARCHAR(21)  NOT NULL,
+  device_id     VARCHAR(128) NOT NULL,
+  auth_method   VARCHAR(16)  NOT NULL
+                CHECK (auth_method IN ('biometric','usb_key','totp')),
+  token_hash    VARCHAR(64)  NOT NULL,  -- SHA-256 of the issued offline JWT
+  issued_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  expires_at    TIMESTAMPTZ  NOT NULL,
+  revoked_at    TIMESTAMPTZ,
+  synced_at     TIMESTAMPTZ,            -- NULL until synced to server
+  actions       JSONB        NOT NULL DEFAULT '[]'  -- array of offline audit entries
+);
+
+CREATE INDEX IF NOT EXISTS idx_offline_sessions_admin  ON offline_sessions(admin_user_id);
+CREATE INDEX IF NOT EXISTS idx_offline_sessions_device ON offline_sessions(device_id);
+CREATE INDEX IF NOT EXISTS idx_offline_sessions_sync   ON offline_sessions(synced_at) WHERE synced_at IS NULL;
+
+-- ── MFA factors extended: add USB and Biometric types ─────────
+-- ALTER only needed on existing installs where type CHECK doesn't include new values
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name='mfa_factors' AND column_name='type'
+  ) THEN
+    ALTER TABLE mfa_factors DROP CONSTRAINT IF EXISTS mfa_factors_type_check;
+    ALTER TABLE mfa_factors ADD CONSTRAINT mfa_factors_type_check
+      CHECK (type IN ('Totp','WebAuthn','BackupCode','UsbToken','Biometric'));
+  END IF;
+END $$;
+
+-- ── Update sign_in_experience MFA factors list ────────────────
+UPDATE sign_in_experience
+SET mfa = mfa || '{"factors":["Totp","WebAuthn","BackupCode","UsbToken","Biometric"]}'::jsonb
+WHERE id = 'default'
+  AND NOT mfa->'factors' @> '"UsbToken"';

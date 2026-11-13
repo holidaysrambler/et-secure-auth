@@ -24,7 +24,11 @@
     "electron": "^31.7.6",
     "electron-builder": "^24.13.3",
     "eslint": "8.57.0",
-    "typescript": "5.4.5"
+    "typescript": "5.4.5",
+    "@capgo/capacitor-native-biometric": "^7.0.0",
+    "@aparajita/capacitor-biometric-auth": "^9.0.0",
+    "@aparajita/capacitor-secure-storage": "^3.0.0",
+    "@capacitor/ios": "^6.1.2"
   },
   "engines": {
     "node": ">=20.0.0",

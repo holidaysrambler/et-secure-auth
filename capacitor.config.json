@@ -1,0 +1,28 @@
+{
+  "appId": "com.engineerstech.secureauth",
+  "appName": "SecureAuth",
+  "webDir": "packages/ui/dist",
+  "bundledWebRuntime": false,
+  "plugins": {
+    "NativeBiometric": {
+      "useFallbackIfBiometricsNotAvailable": true
+    },
+    "BiometricAuth": {
+      "useFallbackIfBiometricsNotAvailable": true,
+      "allowDeviceCredential": true
+    },
+    "SecureStorage": {}
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

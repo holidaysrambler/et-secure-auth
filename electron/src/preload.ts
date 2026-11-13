@@ -1,12 +1,11 @@
-/**
- * Electron preload script — exposes a safe, limited IPC bridge
- * to the renderer (React UI) via contextBridge.
- * No Node.js APIs are exposed directly.
- */
 import { contextBridge, ipcRenderer } from 'electron';
 
-contextBridge.exposeInMainWorld('secureAuth', {
-  openConsole:  () => ipcRenderer.invoke('open-console'),
-  getVersion:   () => ipcRenderer.invoke('get-version'),
-  platform:     () => process.platform,
+contextBridge.exposeInMainWorld('electronAPI', {
+  biometricEnroll:   (deviceId: string)             => ipcRenderer.invoke('biometric-enroll', deviceId),
+  biometricSign:     (challenge: string)             => ipcRenderer.invoke('biometric-sign', challenge),
+  usbDetect:         ()                              => ipcRenderer.invoke('usb-detect'),
+  offlineModeCheck:  ()                              => ipcRenderer.invoke('offline-mode-check'),
+  offlineAuth:       (payload: { deviceId: string; method: string }) => ipcRenderer.invoke('offline-auth', payload),
+  openConsole:       ()                              => ipcRenderer.invoke('open-console'),
+  getVersion:        ()                              => ipcRenderer.invoke('get-version'),
 });

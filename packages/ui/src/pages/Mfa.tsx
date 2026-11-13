@@ -1,205 +1,399 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { AuthCard, FieldInput, PrimaryButton, SecondaryButton, ErrorMsg, s } from '../components/AuthCard.js';
+/**
+ * SecureAuth — MFA Verification Page
+ * Supports: TOTP, WebAuthn/FIDO2/USB, Biometric, Email OTP, SMS OTP, Backup codes
+ * Platforms: Web, Electron (Windows Hello/Touch ID), Android & iOS (Capacitor)
+ */
+import React, { useState, useEffect } from 'react';
+import {
+  AuthCard, FieldInput, PrimaryButton,
+  SecondaryButton, ErrorMsg, SuccessMsg, s,
+} from '../components/AuthCard.js';
 
-type MfaStep = 'choose' | 'totp' | 'webauthn' | 'backup';
+type MfaMethod = 'choose' | 'totp' | 'webauthn' | 'biometric' | 'email_otp' | 'sms_otp' | 'backup';
+
+// Platform detection
+const isElectron = typeof window !== 'undefined' &&
+  !!(window as unknown as { electronAPI?: unknown }).electronAPI;
+const isNative = typeof (globalThis as unknown as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor !== 'undefined' &&
+  (globalThis as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor.isNativePlatform();
+const nativePlatform: string = isNative
+  ? (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform()
+  : '';
+
+async function completeMfa(interactionUid: string, redirectUri: string) {
+  await fetch('/api/experience/sign-in/consent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ interactionUid }),
+  });
+  window.location.href = redirectUri || '/';
+}
 
 export function MfaPage() {
-  const navigate = useNavigate();
-  const params = new URLSearchParams(window.location.search);
+  const params         = new URLSearchParams(window.location.search);
   const interactionUid = params.get('interaction_uid') ?? '';
-  const rawFactors     = params.get('factors') ?? '';
-  const factors        = rawFactors.split(',').filter(Boolean);
+  const redirectUri    = params.get('redirect_uri') ?? '/';
+  const factors        = (params.get('factors') ?? '').split(',').filter(Boolean);
 
-  const [step, setStep]           = useState<MfaStep>(factors.length === 1 ? factorToStep(factors[0]!) : 'choose');
-  const [code, setCode]           = useState('');
-  const [loading, setLoading]     = useState(false);
-  const [error, setError]         = useState<string | null>(null);
+  const autoStep = (factors.length === 1 ? factorToStep(factors[0]!) : 'choose') as MfaMethod;
+  const [step, setStep]       = useState<MfaMethod>(autoStep);
+  const [code, setCode]       = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [otpSent, setOtpSent] = useState(false);
+  const [countdown, setCountdown] = useState(0);
 
-  function factorToStep(f: string): MfaStep {
-    if (f === 'Totp')     return 'totp';
-    if (f === 'WebAuthn') return 'webauthn';
-    return 'backup';
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const t = setTimeout(() => setCountdown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [countdown]);
+
+  function factorToStep(f: string): MfaMethod {
+    const map: Record<string, MfaMethod> = {
+      Totp: 'totp', WebAuthn: 'webauthn', UsbToken: 'webauthn',
+      Biometric: 'biometric', EmailOtp: 'email_otp',
+      SmsOtp: 'sms_otp', BackupCode: 'backup',
+    };
+    return map[f] ?? 'backup';
   }
 
+  function reset(next: MfaMethod) {
+    setStep(next); setCode(''); setError(null); setSuccess(null); setOtpSent(false);
+  }
+
+  // ── TOTP ────────────────────────────────────────────────────
   const verifyTotp = async () => {
-    if (!code || code.length !== 6) { setError('Enter the 6-digit code from your authenticator app.'); return; }
+    if (!code || code.replace(/\s/g, '').length !== 6) {
+      setError('Enter the 6-digit code from your authenticator app.'); return;
+    }
     setError(null); setLoading(true);
     try {
       const res = await fetch('/api/experience/mfa/totp/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
         credentials: 'include',
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code: code.replace(/\s/g, '') }),
       });
       const data = await res.json() as { success?: boolean; error?: string };
-      if (!res.ok || !data.success) { setError('Invalid code. Please try again.'); return; }
+      if (!res.ok || !data.success) { setError('Invalid code. Try again.'); return; }
+      await completeMfa(interactionUid, redirectUri);
+    } catch { setError('Network error.'); } finally { setLoading(false); }
+  };
 
-      // Complete consent
-      await fetch('/api/experience/sign-in/consent', {
-        method: 'POST',
+  // ── WebAuthn / USB FIDO2 ─────────────────────────────────────
+  const verifyWebAuthn = async () => {
+    setError(null); setLoading(true);
+    try {
+      const { startAuthentication } = await import('@simplewebauthn/browser');
+      const beginRes = await fetch('/api/experience/mfa/webauthn/authenticate/begin', {
+        method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-        credentials: 'include',
-        body: JSON.stringify({ interactionUid }),
+        body: JSON.stringify({}),
       });
-      window.location.href = params.get('redirect_uri') ?? '/';
-    } catch {
-      setError('Network error. Please try again.');
+      if (!beginRes.ok) { setError('Failed to start security key authentication.'); return; }
+      const opts = await beginRes.json();
+      const assertion = await startAuthentication({ optionsJSON: opts });
+      const verifyRes = await fetch('/api/experience/mfa/webauthn/authenticate/complete', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
+        body: JSON.stringify(assertion),
+      });
+      const data = await verifyRes.json() as { success?: boolean };
+      if (!verifyRes.ok || !data.success) { setError('Security key authentication failed.'); return; }
+      await completeMfa(interactionUid, redirectUri);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Security key authentication failed.');
     } finally { setLoading(false); }
   };
 
-  const verifyBackupCode = async () => {
+  // ── Biometric ────────────────────────────────────────────────
+  const verifyBiometric = async () => {
+    setError(null); setLoading(true);
+    try {
+      const deviceId = localStorage.getItem('secureauth_device_id');
+      if (!deviceId) { setError('No biometric device enrolled on this device. Please enroll first.'); return; }
+
+      const challengeRes = await fetch('/api/experience/mfa/biometric/challenge', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
+        body: JSON.stringify({ deviceId }),
+      });
+      if (!challengeRes.ok) { setError('Failed to get biometric challenge.'); return; }
+      const { challenge } = await challengeRes.json() as { challenge: string };
+
+      let signature: string;
+
+      if (isElectron) {
+        const eAPI = (window as unknown as { electronAPI: { biometricSign: (c: string) => Promise<string> } }).electronAPI;
+        signature = await eAPI.biometricSign(challenge);
+      } else if (isNative && nativePlatform === 'android') {
+        const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth');
+        await BiometricAuth.authenticate({ reason: 'Sign in to SecureAuth' });
+        // After biometric passes, sign challenge with Android Keystore key
+        const res = await fetch('/api/experience/mfa/biometric/native-sign', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId, challenge }),
+        });
+        const d = await res.json() as { signature?: string };
+        if (!d.signature) { setError('Native signing failed.'); return; }
+        signature = d.signature;
+      } else if (isNative && nativePlatform === 'ios') {
+        const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth');
+        await BiometricAuth.authenticate({ reason: 'Sign in to SecureAuth' });
+        const res = await fetch('/api/experience/mfa/biometric/native-sign', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId, challenge }),
+        });
+        const d = await res.json() as { signature?: string };
+        if (!d.signature) { setError('Native signing failed.'); return; }
+        signature = d.signature;
+      } else {
+        // Web: use WebAuthn platform authenticator (Touch ID in Safari, Windows Hello in Chrome)
+        const { startAuthentication } = await import('@simplewebauthn/browser');
+        const beginRes = await fetch('/api/experience/mfa/webauthn/authenticate/begin', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
+          body: JSON.stringify({ userVerification: 'required', authenticatorType: 'platform' }),
+        });
+        const opts = await beginRes.json();
+        const assertion = await startAuthentication({ optionsJSON: opts });
+        signature = JSON.stringify(assertion);
+      }
+
+      const verifyRes = await fetch('/api/experience/mfa/biometric/verify', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
+        body: JSON.stringify({ deviceId, signature }),
+      });
+      const data = await verifyRes.json() as { success?: boolean; error?: string };
+      if (!verifyRes.ok || !data.success) { setError(data.error ?? 'Biometric verification failed.'); return; }
+      await completeMfa(interactionUid, redirectUri);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Biometric authentication failed.');
+    } finally { setLoading(false); }
+  };
+
+  // ── Email / SMS OTP ──────────────────────────────────────────
+  const sendOtp = async (method: 'email' | 'sms') => {
+    setError(null); setLoading(true);
+    try {
+      const res = await fetch('/api/experience/mfa/otp/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
+        body: JSON.stringify({ method }),
+      });
+      if (!res.ok) {
+        const d = await res.json() as { error?: string };
+        setError(d.error ?? 'Failed to send OTP.'); return;
+      }
+      setOtpSent(true); setCountdown(60);
+      setSuccess(`Code sent via ${method === 'email' ? 'email' : 'SMS'}.`);
+    } catch { setError('Network error.'); } finally { setLoading(false); }
+  };
+
+  const verifyOtp = async (method: 'email' | 'sms') => {
+    if (!code || code.length < 6) { setError('Enter the 6-digit code.'); return; }
+    setError(null); setSuccess(null); setLoading(true);
+    try {
+      const res = await fetch('/api/experience/mfa/otp/verify', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
+        body: JSON.stringify({ method, code: code.replace(/\s/g, '') }),
+      });
+      const data = await res.json() as { success?: boolean; error?: string };
+      if (!res.ok || !data.success) { setError('Invalid or expired code.'); return; }
+      await completeMfa(interactionUid, redirectUri);
+    } catch { setError('Network error.'); } finally { setLoading(false); }
+  };
+
+  // ── Backup ───────────────────────────────────────────────────
+  const verifyBackup = async () => {
     if (!code) { setError('Enter your backup code.'); return; }
     setError(null); setLoading(true);
     try {
       const res = await fetch('/api/experience/mfa/backup-codes/verify', {
-        method: 'POST',
+        method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-        credentials: 'include',
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code: code.replace(/[\s-]/g, '') }),
       });
-      const data = await res.json() as { success?: boolean; error?: string; remainingCodes?: number };
-      if (!res.ok || !data.success) { setError('Invalid backup code. Please try again.'); return; }
-      await fetch('/api/experience/sign-in/consent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-        credentials: 'include',
-        body: JSON.stringify({ interactionUid }),
-      });
-      window.location.href = params.get('redirect_uri') ?? '/';
-    } catch {
-      setError('Network error.');
-    } finally { setLoading(false); }
+      const data = await res.json() as { success?: boolean; remainingCodes?: number };
+      if (!res.ok || !data.success) { setError('Invalid backup code.'); return; }
+      if ((data.remainingCodes ?? 10) <= 3) {
+        setSuccess(`⚠ Only ${data.remainingCodes} codes left. Regenerate soon.`);
+        setTimeout(() => completeMfa(interactionUid, redirectUri), 2000); return;
+      }
+      await completeMfa(interactionUid, redirectUri);
+    } catch { setError('Network error.'); } finally { setLoading(false); }
   };
 
-  if (step === 'choose') {
-    return (
-      <AuthCard>
-        <h1 style={s.title}>2-step verification</h1>
-        <p style={s.subtitle}>Choose your verification method</p>
-        <ErrorMsg msg={error} />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {factors.includes('Totp') && (
-            <PrimaryButton onClick={() => setStep('totp')}>
-              Authenticator app <span style={{ opacity: .7, fontWeight: 400 }}>· 6-digit code</span>
-            </PrimaryButton>
-          )}
-          {factors.includes('WebAuthn') && (
-            <PrimaryButton onClick={() => setStep('webauthn')}>
-              Security key or passkey <span style={{ opacity: .7, fontWeight: 400 }}>· device prompt</span>
-            </PrimaryButton>
-          )}
-          {factors.includes('BackupCode') && (
-            <SecondaryButton onClick={() => setStep('backup')}>
-              Use a backup code
-            </SecondaryButton>
-          )}
-        </div>
-      </AuthCard>
-    );
-  }
+  const other = factors.length > 1
+    ? <SecondaryButton onClick={() => reset('choose')}>Try another method</SecondaryButton>
+    : null;
 
-  if (step === 'totp') {
-    return (
-      <AuthCard>
-        <h1 style={s.title}>Authenticator app</h1>
-        <p style={s.subtitle}>Enter the 6-digit code from your app</p>
-        <ErrorMsg msg={error} />
-        <FieldInput
-          label="Verification code" id="totp-code" type="text"
-          value={code} onChange={setCode}
-          placeholder="000 000" autoComplete="one-time-code"
-        />
-        <PrimaryButton loading={loading} onClick={verifyTotp}>Verify</PrimaryButton>
-        {factors.length > 1 && (
-          <SecondaryButton onClick={() => { setStep('choose'); setError(null); setCode(''); }}>
-            Try another method
-          </SecondaryButton>
+  // ── Method chooser ───────────────────────────────────────────
+  if (step === 'choose') return (
+    <AuthCard>
+      <h1 style={s.title}>2-step verification</h1>
+      <p style={s.subtitle}>Choose your verification method</p>
+      <ErrorMsg msg={error} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {factors.includes('Totp') && (
+          <PrimaryButton onClick={() => reset('totp')}>
+            🔐 Authenticator app <Chip>6-digit code</Chip>
+          </PrimaryButton>
+        )}
+        {(factors.includes('WebAuthn') || factors.includes('UsbToken')) && (
+          <PrimaryButton onClick={() => reset('webauthn')}>
+            🔑 Security key / USB token <Chip>FIDO2</Chip>
+          </PrimaryButton>
+        )}
+        {factors.includes('Biometric') && (
+          <PrimaryButton onClick={() => reset('biometric')}>
+            👆 Biometric <Chip>{isNative ? nativePlatform : isElectron ? 'Windows Hello' : 'Passkey'}</Chip>
+          </PrimaryButton>
+        )}
+        {factors.includes('EmailOtp') && (
+          <PrimaryButton onClick={() => reset('email_otp')}>
+            📧 Email OTP <Chip>code to inbox</Chip>
+          </PrimaryButton>
+        )}
+        {factors.includes('SmsOtp') && (
+          <PrimaryButton onClick={() => reset('sms_otp')}>
+            📱 SMS OTP <Chip>code to phone</Chip>
+          </PrimaryButton>
         )}
         {factors.includes('BackupCode') && (
-          <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13 }}>
-            <button
-              style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}
-              onClick={() => { setStep('backup'); setError(null); setCode(''); }}
-            >
-              Use a backup code instead
-            </button>
-          </div>
-        )}
-      </AuthCard>
-    );
-  }
-
-  if (step === 'backup') {
-    return (
-      <AuthCard>
-        <h1 style={s.title}>Backup code</h1>
-        <p style={s.subtitle}>Enter one of your saved backup codes</p>
-        <ErrorMsg msg={error} />
-        <FieldInput
-          label="Backup code" id="backup-code" type="text"
-          value={code} onChange={setCode}
-          placeholder="XXXX XXXX" autoComplete="off"
-        />
-        <PrimaryButton loading={loading} onClick={verifyBackupCode}>Verify</PrimaryButton>
-        {factors.length > 1 && (
-          <SecondaryButton onClick={() => { setStep('choose'); setError(null); setCode(''); }}>
-            Try another method
+          <SecondaryButton onClick={() => reset('backup')}>
+            🗝 Use a backup code
           </SecondaryButton>
         )}
-      </AuthCard>
-    );
-  }
+      </div>
+    </AuthCard>
+  );
 
-  // WebAuthn — browser handles via native API
+  if (step === 'totp') return (
+    <AuthCard>
+      <h1 style={s.title}>Authenticator app</h1>
+      <p style={s.subtitle}>Enter the 6-digit code from your authenticator app</p>
+      <ErrorMsg msg={error} />
+      <FieldInput label="Verification code" id="totp" type="text"
+        value={code} onChange={setCode} placeholder="000 000" autoComplete="one-time-code" />
+      <PrimaryButton loading={loading} onClick={verifyTotp}>Verify</PrimaryButton>
+      {other}
+    </AuthCard>
+  );
+
+  if (step === 'webauthn') return (
+    <AuthCard>
+      <h1 style={s.title}>Security key / USB token</h1>
+      <p style={s.subtitle}>Insert your security key and tap it, or use a passkey</p>
+      <ErrorMsg msg={error} />
+      <InfoBox>🔑 Your browser will show a secure device prompt.</InfoBox>
+      <PrimaryButton loading={loading} onClick={verifyWebAuthn}>Authenticate with security key</PrimaryButton>
+      {other}
+    </AuthCard>
+  );
+
+  if (step === 'biometric') return (
+    <AuthCard>
+      <h1 style={s.title}>Biometric authentication</h1>
+      <p style={s.subtitle}>
+        {isNative ? 'Use fingerprint or face to authenticate'
+          : isElectron ? 'Use Windows Hello or Touch ID'
+          : 'Use your device biometric or passkey'}
+      </p>
+      <ErrorMsg msg={error} />
+      <InfoBox>👆 Your device will prompt for biometric verification.</InfoBox>
+      <PrimaryButton loading={loading} onClick={verifyBiometric}>
+        {isNative ? 'Authenticate with Biometric'
+          : isElectron ? 'Use Windows Hello / Touch ID'
+          : 'Use Passkey / Biometric'}
+      </PrimaryButton>
+      {other}
+    </AuthCard>
+  );
+
+  if (step === 'email_otp') return (
+    <AuthCard>
+      <h1 style={s.title}>Email verification</h1>
+      <p style={s.subtitle}>We'll send a 6-digit code to your email</p>
+      <ErrorMsg msg={error} />
+      <SuccessMsg msg={success} />
+      {!otpSent
+        ? <PrimaryButton loading={loading} onClick={() => sendOtp('email')}>Send code</PrimaryButton>
+        : <>
+            <FieldInput label="Verification code" id="email-otp" type="text"
+              value={code} onChange={setCode} placeholder="000000" autoComplete="one-time-code" />
+            <PrimaryButton loading={loading} onClick={() => verifyOtp('email')}>Verify</PrimaryButton>
+            <ResendRow countdown={countdown} onResend={() => sendOtp('email')} />
+          </>}
+      {other}
+    </AuthCard>
+  );
+
+  if (step === 'sms_otp') return (
+    <AuthCard>
+      <h1 style={s.title}>SMS verification</h1>
+      <p style={s.subtitle}>We'll send a 6-digit code to your phone</p>
+      <ErrorMsg msg={error} />
+      <SuccessMsg msg={success} />
+      {!otpSent
+        ? <PrimaryButton loading={loading} onClick={() => sendOtp('sms')}>Send SMS code</PrimaryButton>
+        : <>
+            <FieldInput label="Verification code" id="sms-otp" type="text"
+              value={code} onChange={setCode} placeholder="000000" autoComplete="one-time-code" />
+            <PrimaryButton loading={loading} onClick={() => verifyOtp('sms')}>Verify</PrimaryButton>
+            <ResendRow countdown={countdown} onResend={() => sendOtp('sms')} />
+          </>}
+      {other}
+    </AuthCard>
+  );
+
+  // backup
   return (
     <AuthCard>
-      <h1 style={s.title}>Security key</h1>
-      <p style={s.subtitle}>Insert your security key or use a passkey</p>
+      <h1 style={s.title}>Backup code</h1>
+      <p style={s.subtitle}>Enter one of your saved backup codes</p>
       <ErrorMsg msg={error} />
-      <div style={{ textAlign: 'center', margin: '24px 0', padding: 18, borderRadius: 12, background: '#f5f3ff', color: 'var(--brand)', fontSize: 13, fontWeight: 600 }}>Your browser will open a secure device prompt.</div>
-      <PrimaryButton
-        loading={loading}
-        onClick={async () => {
-          setError(null); setLoading(true);
-          try {
-            const beginRes = await fetch('/api/experience/mfa/webauthn/authenticate/begin', {
-              method: 'POST', credentials: 'include',
-              headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-              body: JSON.stringify({}),
-            });
-            const opts = await beginRes.json() as PublicKeyCredentialRequestOptionsJSON;
-            // Browser WebAuthn API (types from @simplewebauthn/types)
-            const { startAuthentication } = await import('@simplewebauthn/browser');
-            const assertion = await startAuthentication({ optionsJSON: opts });
-            const verifyRes = await fetch('/api/experience/mfa/webauthn/authenticate/complete', {
-              method: 'POST', credentials: 'include',
-              headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-              body: JSON.stringify(assertion),
-            });
-            const data = await verifyRes.json() as { success?: boolean };
-            if (!verifyRes.ok || !data.success) { setError('Authentication failed.'); return; }
-            await fetch('/api/experience/sign-in/consent', {
-              method: 'POST', credentials: 'include',
-              headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-              body: JSON.stringify({ interactionUid }),
-            });
-            window.location.href = params.get('redirect_uri') ?? '/';
-          } catch (err) {
-            setError(err instanceof Error ? err.message : 'WebAuthn failed.');
-          } finally { setLoading(false); }
-        }}
-      >
-        Authenticate with security key
-      </PrimaryButton>
-      {factors.length > 1 && (
-        <SecondaryButton onClick={() => { setStep('choose'); setError(null); }}>
-          Try another method
-        </SecondaryButton>
-      )}
+      <SuccessMsg msg={success} />
+      <FieldInput label="Backup code" id="backup" type="text"
+        value={code} onChange={setCode} placeholder="XXXXXXXX" autoComplete="off" />
+      <PrimaryButton loading={loading} onClick={verifyBackup}>Verify</PrimaryButton>
+      {other}
     </AuthCard>
   );
 }
 
-// Type shim for WebAuthn options
-interface PublicKeyCredentialRequestOptionsJSON { challenge: string }
+function Chip({ children }: { children: React.ReactNode }) {
+  return (
+    <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 400, opacity: 0.7,
+      background: 'rgba(255,255,255,0.18)', borderRadius: 4, padding: '1px 6px' }}>
+      {children}
+    </span>
+  );
+}
+
+function InfoBox({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ textAlign: 'center', margin: '20px 0', padding: '14px 18px',
+      borderRadius: 12, background: '#f5f3ff', color: '#6139f5', fontSize: 13, fontWeight: 500 }}>
+      {children}
+    </div>
+  );
+}
+
+function ResendRow({ countdown, onResend }: { countdown: number; onResend: () => void }) {
+  return (
+    <div style={{ textAlign: 'center', marginTop: 12, fontSize: 13, color: '#8e8e93' }}>
+      {countdown > 0
+        ? `Resend in ${countdown}s`
+        : <button style={{ background: 'none', border: 'none', color: 'var(--brand)',
+            cursor: 'pointer', fontSize: 13 }} onClick={onResend}>Resend code</button>}
+    </div>
+  );
+}

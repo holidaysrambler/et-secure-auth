@@ -539,4 +539,372 @@ router.get(
   },
 );
 
+
+
+// ═══════════════════════════════════════════════════════════════
+// BIOMETRIC, USB TOKEN, OTP, OFFLINE ADMIN — NEW ROUTES
+// ═══════════════════════════════════════════════════════════════
+
+import {
+  generateBiometricChallenge,
+  verifyBiometricSignature,
+  validateDeviceKeyRegistration,
+  type DeviceKeyRegistration,
+} from '../mfa/biometric.js';
+import {
+  generateUsbChallenge,
+  verifyUsbKeyResponse,
+  hashUsbKey,
+  generateUsbEncryptionKey,
+} from '../mfa/usbToken.js';
+import {
+  issueOfflineAdminToken,
+  generateOfflineKeyPair,
+  createOfflineAuditEntry,
+  type OfflineKeyPair,
+} from '../mfa/offlineAdmin.js';
+import * as crypto from 'node:crypto';
+
+// In-memory offline keypair store — in production persist to encrypted file/keychain
+let _offlineKeyPair: OfflineKeyPair | null = null;
+async function getOfflineKeyPair(): Promise<OfflineKeyPair> {
+  if (!_offlineKeyPair) _offlineKeyPair = await generateOfflineKeyPair();
+  return _offlineKeyPair;
+}
+
+// ── Biometric: Issue challenge ────────────────────────────────
+router.post('/biometric/challenge', async (req: Request, res: Response) => {
+  const { deviceId } = req.body as { deviceId?: string };
+  if (!deviceId) { res.status(400).json({ error: 'deviceId is required' }); return; }
+  const challenge = generateBiometricChallenge(deviceId);
+  res.json({ challenge, expiresIn: 90 });
+});
+
+// ── Biometric: Enroll device public key ───────────────────────
+router.post('/biometric/enroll', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const reg = req.body as DeviceKeyRegistration & { deviceId: string; publicKeySpkiB64: string; algorithm?: string; platform?: string; deviceName?: string };
+
+  const validation = validateDeviceKeyRegistration({
+    deviceId: reg.deviceId,
+    userId,
+    publicKeySpkiB64: reg.publicKeySpkiB64,
+    algorithm: (reg.algorithm ?? 'ES256') as 'ES256' | 'RS256',
+    platform: (reg.platform ?? 'android') as 'android' | 'ios' | 'windows' | 'linux' | 'macos',
+    deviceName: reg.deviceName ?? 'Unknown device',
+  });
+  if (!validation.valid) { res.status(400).json({ error: validation.reason }); return; }
+
+  try {
+    const id = generateId();
+    await query(
+      `INSERT INTO device_keys (id, user_id, device_id, device_name, platform, algorithm, public_key_spki_b64, attestation)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (user_id, device_id) DO UPDATE
+         SET public_key_spki_b64 = $7, algorithm = $6, updated_at = NOW()`,
+      [id, userId, reg.deviceId, reg.deviceName ?? 'Device', reg.platform ?? 'android',
+       reg.algorithm ?? 'ES256', reg.publicKeySpkiB64, reg.attestation ?? null],
+    ).catch(() =>
+      // Fallback if updated_at column doesn't exist yet
+      query(
+        `INSERT INTO device_keys (id, user_id, device_id, device_name, platform, algorithm, public_key_spki_b64)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (user_id, device_id) DO NOTHING`,
+        [id, userId, reg.deviceId, reg.deviceName ?? 'Device', reg.platform ?? 'android',
+         reg.algorithm ?? 'ES256', reg.publicKeySpkiB64],
+      )
+    );
+
+    // Register as mfa_factors entry
+    const factorId = generateId();
+    await query(
+      `INSERT INTO mfa_factors (id, user_id, type) VALUES ($1,$2,'Biometric') ON CONFLICT DO NOTHING`,
+      [factorId, userId],
+    );
+
+    res.json({ success: true, deviceId: reg.deviceId });
+  } catch (err) { console.error('[biometric enroll]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── Biometric: Verify signature ───────────────────────────────
+router.post('/biometric/verify', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { deviceId, signature } = req.body as { deviceId?: string; signature?: string };
+  if (!deviceId || !signature) { res.status(400).json({ error: 'deviceId and signature required' }); return; }
+
+  try {
+    const rows = await query<{ public_key_spki_b64: string; algorithm: string }>(
+      `SELECT public_key_spki_b64, algorithm FROM device_keys
+       WHERE user_id = $1 AND device_id = $2 AND revoked_at IS NULL`,
+      [userId, deviceId],
+    );
+    if (!rows[0]) { res.status(404).json({ error: 'device_not_enrolled' }); return; }
+
+    const result = verifyBiometricSignature(
+      deviceId, rows[0].public_key_spki_b64, signature,
+      (rows[0].algorithm ?? 'ES256') as 'ES256' | 'RS256',
+    );
+    if (!result.valid) { res.status(422).json({ error: result.reason ?? 'biometric_verification_failed' }); return; }
+
+    await query(`UPDATE device_keys SET last_used_at = NOW() WHERE user_id = $1 AND device_id = $2`, [userId, deviceId]);
+    await query(`UPDATE users SET mfa_verified_at = NOW() WHERE id = $1`, [userId]);
+    await recordInteractionFactor(req, userId, 'Biometric');
+    res.json({ success: true, mfaMethod: 'Biometric' });
+  } catch (err) { console.error('[biometric verify]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── USB: Generate new encryption key ─────────────────────────
+router.post('/usb/generate', requireAuth(), async (_req: AuthenticatedRequest, res: Response) => {
+  const { rawKeyHex } = generateUsbEncryptionKey();
+  res.json({ rawKeyHex, message: 'Store this key on your USB drive. It will not be shown again.' });
+});
+
+// ── USB: Enroll key hash ──────────────────────────────────────
+router.post('/usb/enroll', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { rawKeyHex, label } = req.body as { rawKeyHex?: string; label?: string };
+  if (!rawKeyHex) { res.status(400).json({ error: 'rawKeyHex is required' }); return; }
+
+  try {
+    const keyHash = hashUsbKey(rawKeyHex);
+    const id = generateId();
+    await query(
+      `INSERT INTO usb_tokens (id, user_id, token_type, label, key_hash)
+       VALUES ($1,$2,'symmetric',$3,$4) ON CONFLICT (key_hash) DO NOTHING`,
+      [id, userId, label ?? 'USB Key', keyHash],
+    );
+    // Register as mfa_factors entry
+    const factorId = generateId();
+    await query(
+      `INSERT INTO mfa_factors (id, user_id, type) VALUES ($1,$2,'UsbToken') ON CONFLICT DO NOTHING`,
+      [factorId, userId],
+    );
+    res.json({ success: true, tokenId: id });
+  } catch (err) { console.error('[usb enroll]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── USB: Issue challenge ──────────────────────────────────────
+router.post('/usb/challenge', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { tokenId } = req.body as { tokenId?: string };
+
+  // Find first USB token for this user if no tokenId provided
+  let resolvedTokenId = tokenId;
+  if (!resolvedTokenId) {
+    const rows = await query<{ id: string }>(
+      `SELECT id FROM usb_tokens WHERE user_id = $1 AND token_type = 'symmetric' AND revoked_at IS NULL LIMIT 1`,
+      [userId],
+    );
+    resolvedTokenId = rows[0]?.id;
+  }
+  if (!resolvedTokenId) { res.status(404).json({ error: 'no_usb_token_enrolled' }); return; }
+
+  const challenge = generateUsbChallenge(resolvedTokenId);
+  res.json({ challenge, tokenId: resolvedTokenId, expiresIn: 60 });
+});
+
+// ── USB: Verify HMAC response ─────────────────────────────────
+router.post('/usb/verify', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { tokenId, rawKeyHex, hmacResponse } = req.body as {
+    tokenId?: string; rawKeyHex?: string; hmacResponse?: string;
+  };
+  if (!tokenId || !rawKeyHex || !hmacResponse) {
+    res.status(400).json({ error: 'tokenId, rawKeyHex and hmacResponse are required' }); return;
+  }
+
+  try {
+    // Verify token belongs to user
+    const rows = await query<{ key_hash: string }>(
+      `SELECT key_hash FROM usb_tokens WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+      [tokenId, userId],
+    );
+    if (!rows[0]) { res.status(404).json({ error: 'token_not_found' }); return; }
+
+    // Verify that rawKeyHex matches stored hash
+    const submittedHash = hashUsbKey(rawKeyHex);
+    if (submittedHash !== rows[0].key_hash) {
+      res.status(422).json({ error: 'invalid_usb_key' }); return;
+    }
+
+    const result = verifyUsbKeyResponse(tokenId, rawKeyHex, hmacResponse);
+    if (!result.valid) { res.status(422).json({ error: result.reason }); return; }
+
+    await query(`UPDATE usb_tokens SET last_used_at = NOW() WHERE id = $1`, [tokenId]);
+    await query(`UPDATE users SET mfa_verified_at = NOW() WHERE id = $1`, [userId]);
+    await recordInteractionFactor(req, userId, 'UsbToken');
+    res.json({ success: true, mfaMethod: 'UsbToken' });
+  } catch (err) { console.error('[usb verify]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── OTP: Send email or SMS code ───────────────────────────────
+router.post('/otp/send', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { method } = req.body as { method?: 'email' | 'sms' };
+  if (!method || !['email', 'sms'].includes(method)) {
+    res.status(400).json({ error: 'method must be email or sms' }); return;
+  }
+
+  try {
+    const users = await query<{ primary_email: string | null; primary_phone: string | null }>(
+      `SELECT primary_email, primary_phone FROM users WHERE id = $1`, [userId],
+    );
+    const user = users[0];
+    const identifier = method === 'email' ? user?.primary_email : user?.primary_phone;
+    if (!identifier) {
+      res.status(422).json({ error: `no_${method}_on_account` }); return;
+    }
+
+    // Rate limit: max 3 codes per 10 min
+    const recent = await query<{ count: string }>(
+      `SELECT COUNT(*) as count FROM verification_codes
+       WHERE user_id = $1 AND type = $2 AND created_at > NOW() - INTERVAL '10 minutes'`,
+      [userId, method === 'email' ? 'Email' : 'Sms'],
+    );
+    if (parseInt(recent[0]?.count ?? '0') >= 3) {
+      res.status(429).json({ error: 'too_many_otp_requests' }); return;
+    }
+
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const id = generateId();
+    await query(
+      `INSERT INTO verification_codes (id, user_id, identifier, type, code, expires_at)
+       VALUES ($1,$2,$3,$4,$5, NOW() + INTERVAL '10 minutes')`,
+      [id, userId, identifier, method === 'email' ? 'Email' : 'Sms', code],
+    );
+
+    if (method === 'email') {
+      console.log(`[OTP] Email to ${identifier}: ${code}`);
+      // TODO: wire to nodemailer/SendGrid
+    } else {
+      console.log(`[OTP] SMS to ${identifier}: ${code}`);
+      // TODO: wire to Twilio/SNS
+    }
+
+    res.json({ success: true, sentTo: identifier.replace(/(.{2}).*(@|(?<=\+\d{2})\d+)/, '$1***$2') });
+  } catch (err) { console.error('[otp send]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── OTP: Verify code (sign-in MFA step) ──────────────────────
+router.post('/otp/verify', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { method, code } = req.body as { method?: 'email' | 'sms'; code?: string };
+  if (!method || !code) { res.status(400).json({ error: 'method and code are required' }); return; }
+
+  try {
+    const rows = await query<{ id: string; attempts: number }>(
+      `SELECT id, attempts FROM verification_codes
+       WHERE user_id = $1 AND type = $2 AND code = $3
+         AND verified_at IS NULL AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1`,
+      [userId, method === 'email' ? 'Email' : 'Sms', code.replace(/\s/g, '')],
+    );
+    const vc = rows[0];
+    if (!vc) { res.status(422).json({ error: 'invalid_or_expired_code' }); return; }
+    if (vc.attempts >= 5) { res.status(429).json({ error: 'too_many_attempts' }); return; }
+
+    await query(`UPDATE verification_codes SET verified_at = NOW() WHERE id = $1`, [vc.id]);
+    await query(`UPDATE users SET mfa_verified_at = NOW() WHERE id = $1`, [userId]);
+
+    const factor = method === 'email' ? 'EmailOtp' : 'SmsOtp';
+    await recordInteractionFactor(req, userId, factor);
+    res.json({ success: true, mfaMethod: factor });
+  } catch (err) { console.error('[otp verify]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── OTP: Enroll (verify identity ownership) ──────────────────
+router.post('/otp/enroll', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { method, identifier } = req.body as { method?: 'email' | 'sms'; identifier?: string };
+  if (!method || !identifier) { res.status(400).json({ error: 'method and identifier required' }); return; }
+
+  try {
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const id = generateId();
+    await query(
+      `INSERT INTO verification_codes (id, user_id, identifier, type, code, expires_at)
+       VALUES ($1,$2,$3,$4,$5, NOW() + INTERVAL '10 minutes')`,
+      [id, userId, identifier, method === 'email' ? 'Email' : 'Sms', code],
+    );
+    console.log(`[OTP enroll] ${method} to ${identifier}: ${code}`);
+    res.json({ success: true });
+  } catch (err) { console.error('[otp enroll]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+router.post('/otp/enroll/verify', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { method, identifier, code } = req.body as { method?: 'email' | 'sms'; identifier?: string; code?: string };
+  if (!method || !identifier || !code) {
+    res.status(400).json({ error: 'method, identifier and code required' }); return;
+  }
+
+  try {
+    const rows = await query<{ id: string }>(
+      `SELECT id FROM verification_codes
+       WHERE user_id = $1 AND identifier = $2 AND type = $3 AND code = $4
+         AND verified_at IS NULL AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1`,
+      [userId, identifier, method === 'email' ? 'Email' : 'Sms', code],
+    );
+    if (!rows[0]) { res.status(422).json({ error: 'invalid_or_expired_code' }); return; }
+
+    await query(`UPDATE verification_codes SET verified_at = NOW() WHERE id = $1`, [rows[0].id]);
+
+    // Update user's email/phone
+    if (method === 'email') {
+      await query(`UPDATE users SET primary_email = $1, updated_at = NOW() WHERE id = $2`, [identifier, userId]);
+    } else {
+      await query(`UPDATE users SET primary_phone = $1, updated_at = NOW() WHERE id = $2`, [identifier, userId]);
+    }
+
+    // Register as mfa_factors entry
+    const factorId = generateId();
+    const factorType = method === 'email' ? 'EmailOtp' : 'SmsOtp';
+    await query(
+      `INSERT INTO mfa_factors (id, user_id, type) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+      [factorId, userId, factorType],
+    ).catch(() => {}); // ignore if type check fails on old schema
+
+    res.json({ success: true });
+  } catch (err) { console.error('[otp enroll verify]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
+// ── Offline Admin: Issue token ────────────────────────────────
+router.post('/offline/token', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.sub;
+  const { deviceId, authMethod } = req.body as { deviceId?: string; authMethod?: string };
+  if (!deviceId) { res.status(400).json({ error: 'deviceId required' }); return; }
+
+  try {
+    const users = await query<{ primary_email: string | null; role_names: string[] }>(
+      `SELECT primary_email, role_names FROM users WHERE id = $1`, [userId],
+    );
+    const user = users[0];
+    const isAdmin = user?.role_names?.includes('admin');
+    if (!isAdmin) { res.status(403).json({ error: 'admin_required' }); return; }
+
+    const keyPair = await getOfflineKeyPair();
+    const token = await issueOfflineAdminToken(keyPair.privateKeyPem, {
+      sub: userId,
+      email: user.primary_email ?? userId,
+      deviceId,
+      authMethod: (authMethod ?? 'totp') as 'biometric' | 'usb_key' | 'totp',
+      scope: 'offline:admin',
+    });
+
+    // Store hash of token for revocation
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await query(
+      `INSERT INTO offline_sessions (id, admin_user_id, device_id, auth_method, token_hash, expires_at, issued_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, NOW() + INTERVAL '15 minutes', NOW())
+       ON CONFLICT DO NOTHING`,
+      [userId, deviceId, authMethod ?? 'totp', tokenHash],
+    ).catch(() => {}); // graceful if table not migrated yet
+
+    const auditEntry = createOfflineAuditEntry('offline_session_issued', userId, deviceId, { authMethod });
+    console.log('[offline audit]', JSON.stringify(auditEntry));
+
+    res.json({ token, expiresIn: 900, publicKey: keyPair.publicKeyPem });
+  } catch (err) { console.error('[offline token]', err); res.status(500).json({ error: 'internal_error' }); }
+});
+
 export const mfaRouter = router;
