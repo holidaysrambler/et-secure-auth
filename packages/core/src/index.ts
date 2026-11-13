@@ -154,11 +154,23 @@ if (appRoot) {
   const consoleRoot = path.join(appRoot, 'packages', 'console', 'dist');
   if (existsSync(consoleRoot)) {
     app.use('/console', express.static(consoleRoot));
-    app.use('/console/*splat', (_req, res) => res.sendFile(path.join(consoleRoot, 'index.html')));
+    // SPA fallback for console routes
+    app.use((req, res, next) => {
+      if (req.path.startsWith('/') && !req.path.includes('.')) {
+        res.sendFile(path.join(consoleRoot, 'index.html'));
+      } else { next(); }
+    });
   }
   if (existsSync(uiRoot)) {
     app.use(express.static(uiRoot));
-    app.use('*splat', (_req, res) => res.sendFile(path.join(uiRoot, 'index.html')));
+    // SPA fallback for UI routes (sign-in, sign-up, mfa, etc.)
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && !req.path.startsWith('/api') && 
+          !req.path.startsWith('/oidc') && !req.path.startsWith('/health') &&
+          !req.path.startsWith('/console') && !req.path.includes('.')) {
+        res.sendFile(path.join(uiRoot, 'index.html'));
+      } else { next(); }
+    });
   }
 }
 
