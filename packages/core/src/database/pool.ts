@@ -16,9 +16,14 @@ export const pool = new Pool({
   max: 20,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 2_000,
-  ssl: process.env['NODE_ENV'] === 'production'
-    ? { rejectUnauthorized: true }
-    : false,
+  // Only use SSL for remote (non-localhost) databases in production
+  ssl: (() => {
+    const url = process.env['DATABASE_URL'] ?? '';
+    const isLocal = url.includes('localhost') || url.includes('127.0.0.1') || url.includes('::1');
+    if (isLocal) return false;
+    if (process.env['NODE_ENV'] !== 'production') return false;
+    return { rejectUnauthorized: process.env['PG_SSL_REJECT_UNAUTHORIZED'] !== 'false' };
+  })(),
 });
 
 pool.on('error', (err) => {
