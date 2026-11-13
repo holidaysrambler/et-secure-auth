@@ -154,18 +154,22 @@ if (appRoot) {
   const consoleRoot = path.join(appRoot, 'packages', 'console', 'dist');
   if (existsSync(consoleRoot)) {
     app.use('/console', express.static(consoleRoot));
-    // SPA fallback for console routes
+    // SPA fallback for console routes only — never catch /api or /oidc
     app.use((req, res, next) => {
-      if (req.path.startsWith('/') && !req.path.includes('.')) {
+      if (req.method === 'GET' &&
+          req.path.startsWith('/console') &&
+          !req.path.startsWith('/api') &&
+          !req.path.startsWith('/oidc') &&
+          !req.path.includes('.')) {
         res.sendFile(path.join(consoleRoot, 'index.html'));
       } else { next(); }
     });
   }
   if (existsSync(uiRoot)) {
     app.use(express.static(uiRoot));
-    // SPA fallback for UI routes (sign-in, sign-up, mfa, etc.)
+    // SPA fallback for UI routes only — never catch /api, /oidc, /console, /health
     app.use((req, res, next) => {
-      if (req.method === 'GET' && !req.path.startsWith('/api') && 
+      if (req.method === 'GET' && !req.path.startsWith('/api') &&
           !req.path.startsWith('/oidc') && !req.path.startsWith('/health') &&
           !req.path.startsWith('/console') && !req.path.includes('.')) {
         res.sendFile(path.join(uiRoot, 'index.html'));
