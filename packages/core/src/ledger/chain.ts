@@ -115,9 +115,7 @@ export async function verifyChain(): Promise<{ valid: boolean; brokenAt: number 
     const computed = computeEntryHash(
       entry.id, entry.seq, entry.event_key, entry.payload_json,
       entry.user_id, entry.ip,
-      entry.created_at instanceof Date
-        ? (entry.created_at as Date).toISOString()
-        : String(entry.created_at),
+      typeof entry.created_at === 'string' ? entry.created_at : new Date(entry.created_at as string).toISOString(),
       entry.prev_hash,
     );
 
@@ -153,14 +151,14 @@ export async function readLedger(params: {
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
-  const rows = await query<LedgerEntry>(
+  const rows = await query(
     `SELECT id, seq, event_key,
             payload_json::jsonb as payload,
             user_id, ip, entry_hash, prev_hash, created_at
      FROM ledger_entries ${where}
      ORDER BY seq DESC LIMIT $1 OFFSET $2`,
     args,
-  );
+  ) as LedgerEntry[];
 
   const countRows = await query<{ count: string }>(
     `SELECT COUNT(*) as count FROM ledger_entries ${where}`,

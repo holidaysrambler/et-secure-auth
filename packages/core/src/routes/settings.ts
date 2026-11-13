@@ -17,10 +17,13 @@ import nodemailer from 'nodemailer';
 import { query } from '../database/pool.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import {
-  generateHotpSecret, buildHotpUri, generateHotpQrCode,
-  encryptTotpSecret as encryptSecret, decryptTotpSecret as decryptSecret,
+  encryptTotpSecret as encryptSecret,
 } from '../mfa/totp.js';
-import { generateHotpSecret as _generateHotpSecret, buildHotpUri as _buildHotpUri, generateHotpQrCode as _generateHotpQrCode } from '../mfa/hotp.js';
+import {
+  generateHotpSecret as _generateHotpSecret,
+  buildHotpUri as _buildHotpUri,
+  generateHotpQrCode as _generateHotpQrCode,
+} from '../mfa/hotp.js';
 import { appendLedger, verifyChain, readLedger } from '../ledger/chain.js';
 import { generateId } from '../utils/id.js';
 
