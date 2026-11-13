@@ -224,8 +224,16 @@ router.post('/consent', async (req: Request, res: Response) => {
   );
   const enrolled = new Set(factorRows.map((row) => row.type));
   const verified = new Set(session.verified_factors);
-  const mfaSatisfied = enrolled.size === 0
-    || [...verified].some((factor) => enrolled.has(factor));
+
+  // MFA satisfied if: no factors enrolled, OR at least one enrolled factor was verified,
+  // OR the sign-in experience policy is 'optional' (user chose to skip)
+  const sie = await getSignInExperience();
+  const mfaPolicy = (sie?.mfa as { policy?: string } | undefined)?.policy ?? 'optional';
+  const mfaSatisfied =
+    enrolled.size === 0 ||
+    mfaPolicy === 'optional' ||
+    [...verified].some((factor) => enrolled.has(factor));
+
   if (!mfaSatisfied) {
     res.status(403).json({ error: 'mfa_required', enrolledFactors: [...enrolled] });
     return;

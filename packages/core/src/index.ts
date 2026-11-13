@@ -69,19 +69,25 @@ const allowedOrigins = (
   process.env['CORS_ALLOWED_ORIGINS'] ?? 'http://localhost:3001,http://localhost:3002'
 )
   .split(',')
-  .map((o) => o.trim());
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: (origin, cb) =>
-      !origin || allowedOrigins.includes(origin)
-        ? cb(null, true)
-        : cb(new Error(`CORS: origin ${origin} not allowed`)),
+    origin: (origin, cb) => {
+      // Allow requests with no origin (Electron, curl, mobile apps, same-origin)
+      if (!origin) return cb(null, true);
+      // Allow all origins in development
+      if (process.env['NODE_ENV'] !== 'production') return cb(null, true);
+      // Production: check allowlist
+      if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) return cb(null, true);
+      cb(new Error(`CORS: origin ${origin} not allowed`));
+    },
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Authorization', 'Content-Type',
       'X-Session-Id', 'X-Mfa-Verified',
-      'X-Request-Id',
+      'X-Request-Id', 'X-Interaction-Uid',
     ],
     credentials: true,
   }),

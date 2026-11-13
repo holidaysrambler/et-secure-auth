@@ -1,7 +1,16 @@
-import React, { useMemo, useState } from 'react';
+/**
+ * SecureAuth Admin Console — Login Page
+ *
+ * Handles:
+ *   - Online: email + password → session token (OTP for new device)
+ *   - Offline: email + password → short-lived offline JWT (Electron only)
+ * Pre-fills kptjms991@gmail.com as the default admin email.
+ */
+import React, { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const API = '/api';
+
 function getDeviceId(): string {
   const existing = localStorage.getItem('sa_device_id');
   if (existing) return existing;
@@ -10,57 +19,243 @@ function getDeviceId(): string {
   return value;
 }
 
+// Detect Electron
+const isElectron = typeof window !== 'undefined' &&
+  !!(window as unknown as { electronAPI?: unknown }).electronAPI;
+
 export function AdminLoginPage() {
   const navigate = useNavigate();
   const deviceId = useMemo(getDeviceId, []);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [label, setLabel] = useState('Admin workstation');
-  const [needsOtp, setNeedsOtp] = useState(false);
-  const [devOtp, setDevOtp] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault(); setError(''); setBusy(true);
+  const [email, setEmail]       = useState('kptjms991@gmail.com');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp]           = useState('');
+  const [label, setLabel]       = useState(() =>
+    navigator.userAgent.includes('Windows') ? 'Windows workstation'
+    : navigator.userAgent.includes('Mac')    ? 'Mac workstation'
+    : 'Admin device'
+  );
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [devOtp, setDevOtp]     = useState('');
+  const [error, setError]       = useState('');
+  const [info, setInfo]         = useState('');
+  const [busy, setBusy]         = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+
+  // Check online status
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const res = await fetch(`${API.replace('/api', '')}/health`, { signal: AbortSignal.timeout(3000) });
+        setIsOffline(!res.ok);
+      } catch {
+        setIsOffline(true);
+      }
+    };
+    void check();
+    window.addEventListener('online', () => setIsOffline(false));
+    window.addEventListener('offline', () => setIsOffline(true));
+  }, []);
+
+  async function submitOnline(e: React.FormEvent) {
+    e.preventDefault();
+    setError(''); setInfo(''); setBusy(true);
     try {
       const endpoint = needsOtp ? 'verify-otp' : 'login';
-      const body = needsOtp ? { email, password, deviceId, otp, label } : { email, password, deviceId };
+      const body = needsOtp
+        ? { email, password, deviceId, otp, label }
+        : { email, password, deviceId };
+
       const res = await fetch(`${API}/admin/auth/${endpoint}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       });
-      const data = await res.json() as { status?: string; token?: string; devOtp?: string; error?: string };
-      if (!res.ok) throw new Error(data.error === 'invalid_admin_credentials' ? 'Check your admin email and password.' : data.error ?? 'Unable to authenticate');
-      if (data.status === 'otp_required') { setNeedsOtp(true); setDevOtp(data.devOtp ?? ''); setError('A one-time code was sent to the configured admin contact.'); return; }
-      if (data.token) { localStorage.setItem('sa_admin_token', data.token); navigate('/dashboard', { replace: true }); }
-    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to authenticate'); }
-    finally { setBusy(false); }
+      const data = await res.json() as {
+        status?: string; token?: string; devOtp?: string;
+        error?: string; email?: string; name?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(
+          data.error === 'invalid_admin_credentials'
+            ? 'Invalid email or password.'
+            : data.error === 'invalid_or_expired_otp'
+            ? 'Invalid or expired code. Try again.'
+            : data.error ?? 'Authentication failed.'
+        );
+      }
+
+      if (data.status === 'otp_required') {
+        setNeedsOtp(true);
+        setDevOtp(data.devOtp ?? '');
+        setInfo('A verification code was sent to your admin email.');
+        return;
+      }
+
+      if (data.token) {
+        localStorage.setItem('sa_admin_token', data.token);
+        if (data.email) localStorage.setItem('sa_admin_email', data.email);
+        if (data.name)  localStorage.setItem('sa_admin_name', data.name);
+        navigate('/dashboard', { replace: true });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return <div style={shell}>
-    <div style={card}>
-      <div style={mark}>SA</div>
-      <h1 style={{ margin: '18px 0 6px', fontSize: 26 }}>Admin access</h1>
-      <p style={{ color: '#6e6e73', marginTop: 0 }}>{needsOtp ? 'Verify this device before continuing.' : 'Sign in to the SecureAuth control plane.'}</p>
-      {error && <div role="status" style={error.includes('Check') || error.includes('Unable') ? errorBox : infoBox}>{error}</div>}
-      {devOtp && <div role="status" style={devBox}>Development OTP: <strong>{devOtp}</strong><div style={{ marginTop: 4, fontSize: 11 }}>This is shown only when NODE_ENV is not production.</div></div>}
-      <form onSubmit={submit}>
-        <label style={label}>Admin email<input autoFocus={!needsOtp} style={input} type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="username" required /></label>
-        <label style={label}>Password<input style={input} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label>
-        {needsOtp && <><label style={label}>One-time password<input autoFocus style={{ ...input, letterSpacing: 4, fontFamily: 'ui-monospace, SFMono-Regular, monospace' }} inputMode="numeric" pattern="[0-9]*" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} autoComplete="one-time-code" required /></label><label style={label}>Device label<input style={input} value={label} onChange={e => setLabel(e.target.value)} /></label></>}
-        <button disabled={busy} style={button}>{busy ? 'Checking…' : needsOtp ? 'Verify device' : 'Continue'}</button>
-      </form>
-      <div style={{ marginTop: 18, fontSize: 12, color: '#8e8e93' }}>Admin sessions expire after 15 minutes. New devices require OTP verification.</div>
+  async function submitOffline(e: React.FormEvent) {
+    e.preventDefault();
+    setError(''); setInfo(''); setBusy(true);
+    try {
+      // In Electron: use the ipcRenderer offline auth
+      if (isElectron) {
+        const eAPI = (window as unknown as {
+          electronAPI: { offlineAuth: (p: { deviceId: string; method: string }) => Promise<{ offlineToken?: string; error?: string }> }
+        }).electronAPI;
+        const result = await eAPI.offlineAuth({ deviceId, method: 'password' });
+        if (result.error) throw new Error(result.error);
+        // Store offline token
+        localStorage.setItem('sa_admin_token', result.offlineToken ?? '');
+        localStorage.setItem('sa_offline_mode', 'true');
+        navigate('/dashboard', { replace: true });
+        return;
+      }
+
+      // Web fallback: try offline endpoint directly
+      const res = await fetch(`${API}/admin/auth/offline`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, deviceId, authMethod: 'password' }),
+      });
+      const data = await res.json() as { token?: string; error?: string };
+      if (!res.ok || !data.token) throw new Error(data.error ?? 'Offline auth failed.');
+      localStorage.setItem('sa_admin_token', data.token);
+      localStorage.setItem('sa_offline_mode', 'true');
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Offline authentication failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={shell}>
+      <div style={card}>
+        <div style={mark}>SA</div>
+        <h1 style={{ margin: '18px 0 4px', fontSize: 24, fontWeight: 700 }}>Admin access</h1>
+        <p style={{ color: '#6e6e73', marginTop: 0, fontSize: 13 }}>
+          {needsOtp
+            ? 'Verify this device with the code sent to your email.'
+            : isOffline
+            ? '⚠ Server unreachable — offline mode available.'
+            : 'Sign in to the SecureAuth control plane.'}
+        </p>
+
+        {isOffline && (
+          <div style={warnBox}>
+            🔴 Server offline. Use offline authentication to access cached data.
+          </div>
+        )}
+
+        {error && <div role="alert" style={errorBox}>{error}</div>}
+        {info  && <div role="status" style={infoBox}>{info}</div>}
+        {devOtp && (
+          <div style={devBox}>
+            Dev OTP: <strong style={{ letterSpacing: 2 }}>{devOtp}</strong>
+            <div style={{ fontSize: 11, marginTop: 4 }}>Not shown in production.</div>
+          </div>
+        )}
+
+        <form onSubmit={isOffline ? submitOffline : submitOnline}>
+          <div style={fieldWrap}>
+            <label style={lbl}>Admin email</label>
+            <input
+              autoFocus={!needsOtp} style={inp} type="email"
+              value={email} onChange={e => setEmail(e.target.value)}
+              autoComplete="username" required
+              disabled={needsOtp}
+            />
+          </div>
+          <div style={fieldWrap}>
+            <label style={lbl}>Password</label>
+            <input
+              style={inp} type="password"
+              value={password} onChange={e => setPassword(e.target.value)}
+              autoComplete="current-password" required
+            />
+          </div>
+          {needsOtp && (
+            <>
+              <div style={fieldWrap}>
+                <label style={lbl}>Verification code</label>
+                <input
+                  autoFocus style={{ ...inp, letterSpacing: 4, fontFamily: 'monospace' }}
+                  inputMode="numeric" maxLength={6}
+                  value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))}
+                  autoComplete="one-time-code" required
+                />
+              </div>
+              <div style={fieldWrap}>
+                <label style={lbl}>Device label</label>
+                <input style={inp} value={label} onChange={e => setLabel(e.target.value)} />
+              </div>
+            </>
+          )}
+          <button disabled={busy} style={btn}>
+            {busy ? 'Checking…'
+              : needsOtp ? 'Verify device'
+              : isOffline ? 'Sign in (offline)'
+              : 'Sign in'}
+          </button>
+          {isOffline && !needsOtp && (
+            <button
+              type="button" disabled={busy}
+              style={{ ...btn, marginTop: 8, background: '#1c1c1e' }}
+              onClick={() => { setIsOffline(false); setError(''); }}
+            >
+              Retry online connection
+            </button>
+          )}
+        </form>
+
+        <div style={{ marginTop: 20, fontSize: 12, color: '#8e8e93' }}>
+          Sessions expire after 60 minutes. New devices require email OTP verification.
+        </div>
+      </div>
     </div>
-  </div>;
+  );
 }
-const shell: React.CSSProperties = { minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f5f5f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' };
-const card: React.CSSProperties = { width: 380, maxWidth: 'calc(100vw - 32px)', background: '#fff', padding: 32, borderRadius: 16, boxShadow: '0 12px 40px rgba(0,0,0,.10)' };
-const mark: React.CSSProperties = { width: 48, height: 48, borderRadius: 13, display: 'grid', placeItems: 'center', background: '#6139F5', color: '#fff', fontWeight: 800 };
-const label: React.CSSProperties = { display: 'block', marginTop: 16, fontSize: 13, fontWeight: 600, color: '#3c3c43' };
-const input: React.CSSProperties = { display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 7, padding: '11px 12px', border: '1px solid #d2d2d7', borderRadius: 8, fontSize: 14 };
-const button: React.CSSProperties = { width: '100%', marginTop: 22, padding: 12, border: 0, borderRadius: 8, background: '#6139F5', color: '#fff', fontWeight: 700, cursor: 'pointer' };
-const errorBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: '#fce8e6', color: '#b3261e', fontSize: 13 };
-const infoBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: '#eef0ff', color: '#40318f', fontSize: 13 };
-const devBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: '#fff3cd', color: '#7a5b00', fontSize: 13, marginBottom: 12 };
+
+const shell: React.CSSProperties = {
+  minHeight: '100vh', display: 'grid', placeItems: 'center',
+  background: '#f5f5f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+};
+const card: React.CSSProperties = {
+  width: 400, maxWidth: 'calc(100vw - 32px)',
+  background: '#fff', padding: 36, borderRadius: 18,
+  boxShadow: '0 12px 40px rgba(0,0,0,.10)',
+};
+const mark: React.CSSProperties = {
+  width: 48, height: 48, borderRadius: 13, display: 'grid',
+  placeItems: 'center', background: '#6139F5', color: '#fff', fontWeight: 800, fontSize: 16,
+};
+const fieldWrap: React.CSSProperties = { marginTop: 16 };
+const lbl: React.CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, color: '#3c3c43', marginBottom: 7 };
+const inp: React.CSSProperties = {
+  display: 'block', width: '100%', boxSizing: 'border-box',
+  padding: '11px 12px', border: '1.5px solid #d2d2d7',
+  borderRadius: 8, fontSize: 14, outline: 'none',
+};
+const btn: React.CSSProperties = {
+  width: '100%', marginTop: 22, padding: 12,
+  border: 0, borderRadius: 8, background: '#6139F5',
+  color: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer',
+};
+const errorBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: '#fce8e6', color: '#b3261e', fontSize: 13, marginBottom: 12 };
+const infoBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: '#eef0ff', color: '#40318f', fontSize: 13, marginBottom: 12 };
+const devBox: React.CSSProperties   = { padding: 10, borderRadius: 8, background: '#fff3cd', color: '#7a5b00', fontSize: 13, marginBottom: 12 };
+const warnBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: '#fff8e6', color: '#7a5000', fontSize: 13, marginBottom: 12, border: '1px solid #ffe0a0' };
