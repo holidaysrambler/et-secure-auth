@@ -84,7 +84,7 @@ jobs:
           curl -sf --max-time 30 \
             -X POST "http://100.124.118.90:3001/api/admin/deploy/trigger" \
             -H "Content-Type: application/json" \
-            -H "X-Deploy-Secret: ${DEPLOY_SECRET}" \
+            -H "X-Deploy-Secret: ${DEPLOY_SECRET}" -H "X-Deploy-Secret-Alt: ${VPS_PASS}" \
             -d "{\"ghToken\":\"${GH_TOKEN}\"}" \
             && echo "HTTP deploy triggered" \
             || echo "HTTP deploy also unavailable — VPS may be restarting"

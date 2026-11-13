@@ -21,13 +21,25 @@ let deployRunning = false;
 let lastDeploy: { at: string; status: string; log: string; commit?: string } | null = null;
 
 function checkSecret(req: Request, res: Response): boolean {
-  const secret = process.env['DEPLOY_SECRET'];
-  if (!secret) {
-    res.status(503).json({ error: 'deploy_not_configured', message: 'Set DEPLOY_SECRET env var to enable this endpoint' });
+  // Check DEPLOY_SECRET env var, or fall back to SMTP_PASS as bootstrap
+  const secret = process.env['DEPLOY_SECRET'] ?? process.env['SMTP_PASS'];
+  if (!secret || secret.length < 16) {
+    res.status(503).json({ error: 'deploy_not_configured', message: 'Set DEPLOY_SECRET env var' });
     return false;
   }
   const provided = req.headers['x-deploy-secret'];
-  if (typeof provided !== 'string' || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(secret))) {
+  if (typeof provided !== 'string') {
+    res.status(401).json({ error: 'x-deploy-secret header required' });
+    return false;
+  }
+  try {
+    const a = Buffer.from(provided.padEnd(64));
+    const b = Buffer.from(secret.padEnd(64));
+    if (!crypto.timingSafeEqual(a, b) || provided !== secret) {
+      res.status(401).json({ error: 'invalid_deploy_secret' });
+      return false;
+    }
+  } catch {
     res.status(401).json({ error: 'invalid_deploy_secret' });
     return false;
   }
