@@ -35,6 +35,7 @@ import { mfaRouter } from './routes/mfa.js';
 import { adminAuthRouter } from './routes/adminAuth.js';
 import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
+import { deployRouter } from './routes/deploy.js';
 import {
   burstLimiter, strictAuthLimiter, bruteForceProtection,
   detectSuspiciousRequest,
@@ -151,6 +152,7 @@ app.use('/api/audit',          auditLogRouter);
 app.use('/api/admin/auth',     strictAuthLimiter(), bruteForceProtection(), adminAuthRouter);
 app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);
+app.use('/api/admin/deploy',   deployRouter);
 
 // ── Experience API ────────────────────────────────────────────
 app.use('/api/experience/sign-in', strictAuthLimiter(), bruteForceProtection(), signInRouter);
