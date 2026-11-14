@@ -49,7 +49,7 @@ if [ "\$NODE_VER" -lt 20 ]; then
 fi
 
 # Install deps
-npm ci --omit=dev --prefer-offline 2>/dev/null || npm install --omit=dev
+npm install --omit=dev --legacy-peer-deps 2>/dev/null || npm install --omit=dev
 
 # Create .env if missing
 if [ ! -f /opt/et-secure-auth/.env ]; then
