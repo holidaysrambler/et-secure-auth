@@ -86,11 +86,11 @@ router.post('/trigger', (req: Request, res: Response): void => {
     cd "${appRoot}"
 
     echo "[deploy] Building UI..."
-    cd packages/ui && ./node_modules/.bin/vite build 2>&1 | tail -3
+    cd packages/ui && npm install --legacy-peer-deps 2>&1 | tail -1 && npx --no-install vite build 2>&1 | tail -3
     cd "${appRoot}"
 
     echo "[deploy] Building console..."
-    cd packages/console && ./node_modules/.bin/vite build 2>&1 | tail -3
+    cd packages/console && npm install --legacy-peer-deps 2>&1 | tail -1 && npx --no-install vite build 2>&1 | tail -3
     cd "${appRoot}"
 
     echo "[deploy] Running migrations..."
