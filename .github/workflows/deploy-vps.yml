@@ -58,7 +58,7 @@ jobs:
             -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=20 \
             -o PreferredAuthentications=password \
-            root@100.124.118.90 'bash -s' < /tmp/vps_deploy.sh
+            reeha@100.124.118.90 'sudo bash -s' < /tmp/vps_deploy.sh
 
       - name: Try SSH deploy on alternate VPS IP
         id: ssh2
@@ -72,7 +72,7 @@ jobs:
             -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=20 \
             -o PreferredAuthentications=password \
-            root@100.117.28.114 'bash -s' < /tmp/vps_deploy.sh
+            reeha@100.117.28.114 'sudo bash -s' < /tmp/vps_deploy.sh
 
       - name: HTTP self-deploy fallback
         if: steps.ssh1.outcome == 'failure' && steps.ssh2.outcome == 'failure'

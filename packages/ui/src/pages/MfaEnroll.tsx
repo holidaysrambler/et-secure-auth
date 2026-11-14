@@ -7,6 +7,9 @@ import {
   AuthCard, FieldInput, PrimaryButton,
   SecondaryButton, ErrorMsg, SuccessMsg, s,
 } from '../components/AuthCard.js';
+import {
+  IconLock, IconKey, IconFingerprint, IconMail, IconSmartphone,
+} from '../lib/icons.js';
 
 type EnrollStep = 'choose' | 'totp_qr' | 'totp_verify' | 'webauthn' | 'biometric' | 'email' | 'sms' | 'usb' | 'done';
 
@@ -270,12 +273,12 @@ export function MfaEnrollPage() {
       <p style={s.subtitle}>Choose a method to protect your account</p>
       <ErrorMsg msg={error} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <PrimaryButton loading={loading} onClick={startTotpEnroll}>🔐 Authenticator app (TOTP)</PrimaryButton>
-        <PrimaryButton onClick={() => reset('webauthn')}>🔑 Security key / USB FIDO2</PrimaryButton>
-        <PrimaryButton onClick={enrollBiometric}>👆 Biometric ({isNative ? 'fingerprint/face' : isElectron ? 'Windows Hello' : 'passkey'})</PrimaryButton>
-        <PrimaryButton onClick={() => reset('usb')}>🗝 USB encryption key</PrimaryButton>
-        <SecondaryButton onClick={() => reset('email')}>📧 Email OTP</SecondaryButton>
-        <SecondaryButton onClick={() => reset('sms')}>📱 SMS OTP</SecondaryButton>
+        <PrimaryButton loading={loading} onClick={startTotpEnroll}><span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconLock size={16}/></span>Authenticator app (TOTP)</PrimaryButton>
+        <PrimaryButton onClick={() => reset('webauthn')}><span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconKey size={16}/></span>Security key / USB FIDO2</PrimaryButton>
+        <PrimaryButton onClick={enrollBiometric}><span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconFingerprint size={16}/></span>Biometric ({isNative ? 'fingerprint/face' : isElectron ? 'Windows Hello' : 'passkey'})</PrimaryButton>
+        <PrimaryButton onClick={() => reset('usb')}><span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconKey size={16}/></span>USB encryption key</PrimaryButton>
+        <SecondaryButton onClick={() => reset('email')}><span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconMail size={16}/></span>Email OTP</SecondaryButton>
+        <SecondaryButton onClick={() => reset('sms')}><span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconSmartphone size={16}/></span>SMS OTP</SecondaryButton>
       </div>
     </AuthCard>
   );
@@ -313,7 +316,7 @@ export function MfaEnrollPage() {
       <h1 style={s.title}>Register security key</h1>
       <p style={s.subtitle}>Insert your security key or use a passkey. Your browser will prompt you.</p>
       <ErrorMsg msg={error} />
-      <div style={{ textAlign: 'center', padding: '20px 0', fontSize: 32 }}>🔑</div>
+      <div style={{ textAlign: 'center', padding: '20px 0' }}><IconKey size={40} /></div>
       <PrimaryButton loading={loading} onClick={enrollWebAuthn}>Register security key</PrimaryButton>
       <SecondaryButton onClick={() => reset('choose')}>← Back</SecondaryButton>
     </AuthCard>

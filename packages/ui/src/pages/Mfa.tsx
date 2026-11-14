@@ -8,21 +8,24 @@ import {
   AuthCard, FieldInput, PrimaryButton,
   SecondaryButton, ErrorMsg, SuccessMsg, s,
 } from '../components/AuthCard.js';
+import {
+  IconLock, IconKey, IconFingerprint, IconUsb,
+  IconMail, IconSmartphone, IconShieldCheck,
+  IconCheckCircle, IconAlertTriangle,
+} from '../lib/icons.js';
+import {
+  checkServerStatus, getServerConfig, authHeaders, apiUrl,
+} from '../lib/connection.js';
 
 type MfaMethod = 'choose' | 'totp' | 'webauthn' | 'biometric' | 'email_otp' | 'sms_otp' | 'backup';
 
-// Platform detection
 const isElectron = typeof window !== 'undefined' &&
   !!(window as unknown as { electronAPI?: unknown }).electronAPI;
 const isNative = typeof (globalThis as unknown as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor !== 'undefined' &&
   (globalThis as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor.isNativePlatform();
-const nativePlatform: string = isNative
+const nativePlatform: string = typeof (globalThis as unknown as { Capacitor?: { getPlatform: () => string } }).Capacitor !== 'undefined'
   ? (globalThis as unknown as { Capacitor: { getPlatform: () => string } }).Capacitor.getPlatform()
-  : '';
-
-import {
-  checkServerStatus, getServerConfig, authHeaders, apiUrl,
-} from '../lib/connection.js';
+  : 'web';
 
 async function completeMfa(interactionUid: string, redirectUri: string) {
   await fetch(apiUrl('/api/experience/sign-in/consent'), {
@@ -228,7 +231,7 @@ export function MfaPage() {
       const data = await res.json() as { success?: boolean; remainingCodes?: number };
       if (!res.ok || !data.success) { setError('Invalid backup code.'); return; }
       if ((data.remainingCodes ?? 10) <= 3) {
-        setSuccess(`⚠ Only ${data.remainingCodes} codes left. Regenerate soon.`);
+        setSuccess(`Only ${data.remainingCodes} backup codes left. Regenerate soon.`);
         setTimeout(() => completeMfa(interactionUid, redirectUri), 2000); return;
       }
       await completeMfa(interactionUid, redirectUri);
@@ -248,32 +251,32 @@ export function MfaPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {factors.includes('Totp') && (
           <PrimaryButton onClick={() => reset('totp')}>
-            🔐 Authenticator app <Chip>6-digit code</Chip>
+            <BtnIcon><IconLock size={16} /></BtnIcon> Authenticator app <Chip>6-digit code</Chip>
           </PrimaryButton>
         )}
         {(factors.includes('WebAuthn') || factors.includes('UsbToken')) && (
           <PrimaryButton onClick={() => reset('webauthn')}>
-            🔑 Security key / USB token <Chip>FIDO2</Chip>
+            <BtnIcon><IconKey size={16} /></BtnIcon> Security key / USB token <Chip>FIDO2</Chip>
           </PrimaryButton>
         )}
         {factors.includes('Biometric') && (
           <PrimaryButton onClick={() => reset('biometric')}>
-            👆 Biometric <Chip>{isNative ? nativePlatform : isElectron ? 'Windows Hello' : 'Passkey'}</Chip>
+            <BtnIcon><IconFingerprint size={16} /></BtnIcon> Biometric <Chip>{isNative ? nativePlatform : isElectron ? 'Windows Hello' : 'Passkey'}</Chip>
           </PrimaryButton>
         )}
         {factors.includes('EmailOtp') && (
           <PrimaryButton onClick={() => reset('email_otp')}>
-            📧 Email OTP <Chip>code to inbox</Chip>
+            <BtnIcon><IconMail size={16} /></BtnIcon> Email OTP <Chip>code to inbox</Chip>
           </PrimaryButton>
         )}
         {factors.includes('SmsOtp') && (
           <PrimaryButton onClick={() => reset('sms_otp')}>
-            📱 SMS OTP <Chip>code to phone</Chip>
+            <BtnIcon><IconSmartphone size={16} /></BtnIcon> SMS OTP <Chip>code to phone</Chip>
           </PrimaryButton>
         )}
         {factors.includes('BackupCode') && (
           <SecondaryButton onClick={() => reset('backup')}>
-            🗝 Use a backup code
+            <BtnIcon><IconKey size={16} /></BtnIcon> Use a backup code
           </SecondaryButton>
         )}
       </div>
@@ -297,7 +300,7 @@ export function MfaPage() {
       <h1 style={s.title}>Security key / USB token</h1>
       <p style={s.subtitle}>Insert your security key and tap it, or use a passkey</p>
       <ErrorMsg msg={error} />
-      <InfoBox>🔑 Your browser will show a secure device prompt.</InfoBox>
+      <InfoBox icon={<IconKey size={18} />}>Your browser will show a secure device prompt.</InfoBox>
       <PrimaryButton loading={loading} onClick={verifyWebAuthn}>Authenticate with security key</PrimaryButton>
       {other}
     </AuthCard>
@@ -312,7 +315,7 @@ export function MfaPage() {
           : 'Use your device biometric or passkey'}
       </p>
       <ErrorMsg msg={error} />
-      <InfoBox>👆 Your device will prompt for biometric verification.</InfoBox>
+      <InfoBox icon={<IconFingerprint size={18} />}>Your device will prompt for biometric verification.</InfoBox>
       <PrimaryButton loading={loading} onClick={verifyBiometric}>
         {isNative ? 'Authenticate with Biometric'
           : isElectron ? 'Use Windows Hello / Touch ID'
@@ -382,10 +385,15 @@ function Chip({ children }: { children: React.ReactNode }) {
   );
 }
 
-function InfoBox({ children }: { children: React.ReactNode }) {
+function BtnIcon({ children }: { children: React.ReactNode }) {
+  return <span style={{display: 'inline-flex', alignItems: 'center', marginRight: 6}}>{children}</span>;
+}
+
+function InfoBox({ icon, children }: { icon?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div style={{ textAlign: 'center', margin: '20px 0', padding: '14px 18px',
-      borderRadius: 12, background: '#f5f3ff', color: '#6139f5', fontSize: 13, fontWeight: 500 }}>
+    <div style={{textAlign: 'center', margin: '20px 0', padding: '14px 18px',
+      borderRadius: 12, background: 'var(--brand-light)', color: 'var(--brand)', fontSize: 13, fontWeight: 500}}>
+      {icon && <span style={{display: 'inline-flex', alignItems: 'center', marginRight: 8, verticalAlign: 'middle'}}>{icon}</span>}
       {children}
     </div>
   );

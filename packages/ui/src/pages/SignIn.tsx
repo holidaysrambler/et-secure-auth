@@ -13,6 +13,9 @@ import {
   getOfflineAuthMethods, addOfflineAuditEntry,
   type ConnectionStatus, type OfflineAuthMethod,
 } from '../lib/connection.js';
+import {
+  IconShieldCheck, IconClipboard, IconSettings, IconRefresh, IconWifi, IconWifiOff, IconAlertTriangle,
+} from '../lib/icons.js';
 
 export function SignInPage() {
   const navigate = useNavigate();
@@ -183,7 +186,7 @@ export function SignInPage() {
         <h1 style={s.title}>SecureAuth</h1>
         <p style={s.subtitle}>Checking server connection…</p>
         <div style={{ textAlign: 'center', padding: '20px 0' }}>
-          <div style={{ fontSize: 32, animation: 'spin 1s linear infinite', display: 'inline-block' }}>⟳</div>
+          <div style={{ animation: 'spin 1s linear infinite', display: 'inline-flex' }}><IconRefresh size={32} /></div>
         </div>
       </AuthCard>
     );
@@ -195,29 +198,29 @@ export function SignInPage() {
       return (
         <AuthCard>
           <div style={{ padding: '12px 16px', borderRadius: 8, background: '#fff8e6', border: '1px solid #ffe0a0', fontSize: 13, color: '#7a5000', marginBottom: 16 }}>
-            ⚠ Server offline — VPN-less offline authentication active.
+            <span style={{display:'inline-flex',alignItems:'center',marginRight:6,verticalAlign:'middle'}}><IconAlertTriangle size={14}/></span>Server offline — VPN-less offline authentication active.
           </div>
           <h1 style={s.title}>Offline sign-in</h1>
           <p style={s.subtitle}>Select your role to see available methods</p>
           <ErrorMsg msg={error} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <PrimaryButton onClick={() => { setUserRole('superadmin'); startOfflineAuth(); }}>
-              🛡 Superadmin
+              <span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconShieldCheck size={16}/></span>Superadmin
             </PrimaryButton>
             <PrimaryButton onClick={() => { setUserRole('admin'); startOfflineAuth(); }}>
-              📋 Admin
+              <span style={{display:'inline-flex',alignItems:'center',marginRight:6}}><IconClipboard size={16}/></span>Admin
             </PrimaryButton>
             <SecondaryButton onClick={() => { setUserRole('user'); startOfflineAuth(); }}>
-              👤 User
+              User
             </SecondaryButton>
           </div>
           <div style={{ ...s.footer, marginTop: 16 }}>
             <button onClick={() => void checkStatus()} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}>
-              ↻ Retry connection
+              <span style={{display:'inline-flex',alignItems:'center',marginRight:4}}><IconRefresh size={13}/></span>Retry connection
             </button>
             <span style={{ margin: '0 8px' }}>·</span>
             <button onClick={() => setShowServerConfig(true)} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}>
-              ⚙ Change server
+              <span style={{display:'inline-flex',alignItems:'center',marginRight:4}}><IconSettings size={13}/></span>Change server
             </button>
           </div>
           {showServerConfig && (
@@ -235,7 +238,7 @@ export function SignInPage() {
       return (
         <AuthCard>
           <div style={{ padding: '12px 16px', borderRadius: 8, background: '#1c1c1e', color: '#fff', fontSize: 13, marginBottom: 16 }}>
-            🔴 Offline · Role: <strong style={{ textTransform: 'capitalize' }}>{userRole}</strong>
+            <span style={{display:'inline-flex',alignItems:'center',marginRight:4,verticalAlign:'middle'}}><IconWifiOff size={13}/></span>Offline · Role: <strong style={{ textTransform: 'capitalize' }}>{userRole}</strong>
           </div>
           <h1 style={s.title}>Choose method</h1>
           <p style={s.subtitle}>Available offline authentication methods</p>
@@ -251,7 +254,7 @@ export function SignInPage() {
           <SecondaryButton onClick={() => setOfflineStep('role_select')}>← Back</SecondaryButton>
           <div style={{ ...s.footer, marginTop: 12 }}>
             <button onClick={() => void checkStatus()} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 13 }}>
-              ↻ Retry connection
+              <span style={{display:'inline-flex',alignItems:'center',marginRight:4}}><IconRefresh size={13}/></span>Retry connection
             </button>
           </div>
         </AuthCard>
@@ -263,7 +266,7 @@ export function SignInPage() {
     return (
       <AuthCard>
         <div style={{ padding: '12px 16px', borderRadius: 8, background: '#1c1c1e', color: '#fff', fontSize: 13, marginBottom: 16 }}>
-          🔴 Offline · {method?.icon} {method?.label}
+          <span style={{display:'inline-flex',alignItems:'center',marginRight:4,verticalAlign:'middle'}}><IconWifiOff size={13}/></span>Offline · {method?.icon} {method?.label}
         </div>
         <h1 style={s.title}>{method?.label}</h1>
         <p style={s.subtitle}>{method?.description}</p>
@@ -301,8 +304,8 @@ export function SignInPage() {
   return (
     <AuthCard>
       <div style={{ padding: '8px 12px', borderRadius: 8, background: '#e6f4ea', fontSize: 12, color: '#1e8e3e', marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
-        <span>🟢 Connected to {getServerConfig().baseUrl.replace(/^https?:\/\//, '')}</span>
-        <button onClick={() => setShowServerConfig(!showServerConfig)} style={{ background: 'none', border: 'none', color: '#1e8e3e', cursor: 'pointer', fontSize: 12 }}>⚙</button>
+        <span><span style={{display:'inline-flex',alignItems:'center',marginRight:4,verticalAlign:'middle'}}><IconWifi size={13}/></span>Connected to {getServerConfig().baseUrl.replace(/^https?:\/\//, '')}</span>
+        <button onClick={() => setShowServerConfig(!showServerConfig)} style={{ background: 'none', border: 'none', color: '#1e8e3e', cursor: 'pointer', fontSize: 12 }}><IconSettings size={12}/></button>
       </div>
       {showServerConfig && (
         <div style={{ marginBottom: 16 }}>
