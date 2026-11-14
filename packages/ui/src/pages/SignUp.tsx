@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthCard, FieldInput, PrimaryButton, ErrorMsg, SuccessMsg, s } from '../components/AuthCard.js';
+import { apiUrl } from '../lib/connection.js';
 
 export function SignUpPage() {
   const navigate = useNavigate();
@@ -25,7 +26,7 @@ export function SignUpPage() {
     setError(null); setLoading(true);
 
     try {
-      const res = await fetch('/api/experience/sign-in/sign-up', {
+      const res = await fetch(apiUrl('/api/experience/sign-in/sign-up'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

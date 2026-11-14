@@ -29,9 +29,20 @@ jobs:
 
       - name: Prepare extension directory
         run: |
+          rm -rf dist-extension
           mkdir -p dist-extension
-          cp -r packages/console/dist/* dist-extension/
-          cp extension/manifest.json dist-extension/ 2>/dev/null || true
+          cp -r packages/console/dist/. dist-extension/
+          if [ -d extension ]; then
+            cp -r extension/. dist-extension/
+          fi
+          mkdir -p dist-extension/assets
+          for f in icon-16.png icon-48.png icon-128.png; do
+            if [ ! -f "dist-extension/assets/$f" ]; then
+              cp "extension/assets/$f" "dist-extension/assets/$f" 2>/dev/null || true
+            fi
+          done
+          echo "Extension contents:"
+          find dist-extension -maxdepth 2 -type f | sort
 
       - name: Write Chrome Extension manifest (if not present)
         run: |

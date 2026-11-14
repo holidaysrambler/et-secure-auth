@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthCard, FieldInput, PrimaryButton, ErrorMsg, SuccessMsg, s } from '../components/AuthCard.js';
+import { apiUrl } from '../lib/connection.js';
 
 export function ForgotPasswordPage() {
   const [step, setStep]       = useState<'request' | 'reset'>('request');
@@ -17,7 +18,7 @@ export function ForgotPasswordPage() {
     if (!email) { setError('Email is required.'); return; }
     setError(null); setLoading(true);
     try {
-      await fetch('/api/experience/sign-in/forgot-password', {
+      await fetch(apiUrl('/api/experience/sign-in/forgot-password'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
       });
@@ -33,7 +34,7 @@ export function ForgotPasswordPage() {
     if (newPw !== confirm) { setError('Passwords do not match.'); return; }
     setError(null); setLoading(true);
     try {
-      const res = await fetch('/api/experience/sign-in/reset-password', {
+      const res = await fetch(apiUrl('/api/experience/sign-in/reset-password'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, code, newPassword: newPw }),
       });
