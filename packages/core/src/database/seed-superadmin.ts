@@ -9,9 +9,15 @@ import { pool } from './pool.js';
 import { hashPassword } from '../utils/password.js';
 import { generateId } from '../utils/id.js';
 
-const SUPERADMIN_EMAIL    = process.env['SUPERADMIN_EMAIL']    ?? 'kptjms991@gmail.com';
-const SUPERADMIN_PASSWORD = process.env['SUPERADMIN_PASSWORD'] ?? '856777';
-const SUPERADMIN_NAME     = process.env['SUPERADMIN_NAME']     ?? 'Super Admin';
+const SUPERADMIN_EMAIL    = process.env['SUPERADMIN_EMAIL'] ?? '';
+const SUPERADMIN_PASSWORD = process.env['SUPERADMIN_PASSWORD'] ?? '';
+const SUPERADMIN_NAME     = process.env['SUPERADMIN_NAME'] ?? 'Super Admin';
+
+if (!SUPERADMIN_EMAIL || !SUPERADMIN_PASSWORD) {
+  console.error('[seed] SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD must be set via environment.');
+  console.error('[seed] Refusing to seed superadmin with default credentials.');
+  process.exit(1);
+}
 
 async function run() {
   console.log(`[seed] Seeding superadmin: ${SUPERADMIN_EMAIL}`);

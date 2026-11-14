@@ -7,7 +7,7 @@
 set -e
 
 VPS="100.124.118.90"
-VPS_PASS="856777"
+VPS_PASS="${VPS_PASS:-}"
 GH_TOKEN=$(gh auth token --hostname github.com --user tukitattu 2>/dev/null \
            || gh auth token 2>/dev/null)
 REPO="https://tukitattu:${GH_TOKEN}@github.com/tukitattu/et-secure-auth.git"
