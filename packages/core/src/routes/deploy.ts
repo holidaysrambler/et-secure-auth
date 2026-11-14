@@ -86,11 +86,20 @@ router.post('/trigger', (req: Request, res: Response): void => {
     cd "${appRoot}"
 
     echo "[deploy] Building UI..."
-    cd packages/ui && npm install --legacy-peer-deps 2>&1 | tail -1 && npx --no-install vite build 2>&1 | tail -3
+    cd packages/ui
+    npm install --legacy-peer-deps 2>&1 | tail -1
+    # Use root-level vite which is guaranteed to exist after root npm install
+    "${appRoot}/node_modules/.bin/vite" build 2>&1 | tail -4
+    echo "[deploy] UI dist:"
+    ls "${appRoot}/packages/ui/dist/" 2>&1 | head -3
     cd "${appRoot}"
 
     echo "[deploy] Building console..."
-    cd packages/console && npm install --legacy-peer-deps 2>&1 | tail -1 && npx --no-install vite build 2>&1 | tail -3
+    cd packages/console
+    npm install --legacy-peer-deps 2>&1 | tail -1
+    "${appRoot}/node_modules/.bin/vite" build 2>&1 | tail -4
+    echo "[deploy] Console dist:"
+    ls "${appRoot}/packages/console/dist/" 2>&1 | head -3
     cd "${appRoot}"
 
     echo "[deploy] Running migrations..."
@@ -105,7 +114,7 @@ router.post('/trigger', (req: Request, res: Response): void => {
 
   exec(script, { shell: '/bin/bash', timeout: 300_000 }, (err, stdout, stderr) => {
     deployRunning = false;
-    const log = (stdout + stderr).slice(-3000);
+    const log = (stdout + stderr).slice(-5000); // Keep more log
     const commit = log.match(/At: (.+)/)?.[1] ?? 'unknown';
     lastDeploy = {
       at: new Date().toISOString(),
@@ -116,6 +125,14 @@ router.post('/trigger', (req: Request, res: Response): void => {
 
     console.log(`[deploy] ${err ? 'FAILED' : 'SUCCESS'}: ${commit}`);
     if (err) console.error('[deploy] error:', err.message);
+
+    // Write log to disk for post-restart inspection
+    const fs = require('node:fs');
+    const logPath = `${appRoot}/logs/deploy-${Date.now()}.log`;
+    try {
+      fs.mkdirSync(`${appRoot}/logs`, { recursive: true });
+      fs.writeFileSync(logPath, `status=${err ? 'failed' : 'success'}\ncommit=${commit}\n\n${log}`);
+    } catch { /* non-fatal */ }
 
     // Restart service after successful deploy (systemd will restart us)
     if (!err) {
