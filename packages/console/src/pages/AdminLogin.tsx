@@ -222,7 +222,7 @@ export function AdminLoginPage() {
           )}
         </form>
 
-        <div style={{ marginTop: 20, fontSize: 12, color: '#8e8e93' }}>
+        <div style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)' }}>
           Sessions expire after 60 minutes. New devices require email OTP verification.
         </div>
       </div>
@@ -232,28 +232,37 @@ export function AdminLoginPage() {
 
 const shell: React.CSSProperties = {
   minHeight: '100vh', display: 'grid', placeItems: 'center',
-  background: '#f5f5f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  background: 'var(--bg)', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 };
 const card: React.CSSProperties = {
   width: 400, maxWidth: 'calc(100vw - 32px)',
-  background: '#fff', padding: 36, borderRadius: 18,
-  boxShadow: '0 12px 40px rgba(0,0,0,.10)',
+  background: 'var(--liquid-bg)',
+  border: '1px solid var(--liquid-border)',
+  borderRadius: 18,
+  boxShadow: 'var(--liquid-shadow)',
+  backdropFilter: 'var(--liquid-blur)',
+  ...({ WebkitBackdropFilter: 'var(--liquid-blur)' } as React.CSSProperties),
+  padding: 36,
 };
 const mark: React.CSSProperties = {
-  width: 48, height: 48, borderRadius: 13, display: 'grid',
-  placeItems: 'center', background: '#6139F5', color: '#fff', fontWeight: 800, fontSize: 16,
+  width: 48, height: 48, borderRadius: 9999, display: 'grid',
+  placeItems: 'center', background: 'var(--neu-bg)', color: 'var(--brand)',
+  fontWeight: 800, fontSize: 16,
+  boxShadow: '7px 7px 16px var(--neu-shadow-dark), -7px -7px 16px var(--neu-shadow-light)',
 };
 const fieldWrap: React.CSSProperties = { marginTop: 16 };
-const lbl: React.CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, color: '#3c3c43', marginBottom: 7 };
+const lbl: React.CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-2)', marginBottom: 7 };
 const inp: React.CSSProperties = {
   display: 'block', width: '100%', boxSizing: 'border-box',
-  padding: '11px 12px', border: '1.5px solid #d2d2d7',
-  borderRadius: 8, fontSize: 14, outline: 'none',
+  padding: '11px 12px', border: 'none', borderRadius: 14,
+  background: 'var(--neu-bg)', fontSize: 14, color: 'var(--text)', outline: 'none',
+  boxShadow: '4px 4px 10px var(--neu-shadow-dark), -4px -4px 10px var(--neu-shadow-light)',
 };
 const btn: React.CSSProperties = {
   width: '100%', marginTop: 22, padding: 12,
-  border: 0, borderRadius: 8, background: '#6139F5',
-  color: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer',
+  border: 0, borderRadius: 16, background: 'var(--neu-bg)', color: 'var(--brand)',
+  fontWeight: 700, fontSize: 15, cursor: 'pointer',
+  boxShadow: '7px 7px 16px var(--neu-shadow-dark), -7px -7px 16px var(--neu-shadow-light)',
 };
 const errorBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: '#fce8e6', color: '#b3261e', fontSize: 13, marginBottom: 12 };
 const infoBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: '#eef0ff', color: '#40318f', fontSize: 13, marginBottom: 12 };

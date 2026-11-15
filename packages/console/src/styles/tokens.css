@@ -61,6 +61,18 @@
   --glass-border:  rgba(255,255,255,0.90);
   --glass-blur:    saturate(180%) blur(20px);
   --glass-shadow:  0 8px 32px rgba(0,0,0,0.10);
+
+  /* Liquid Glass (TWA / production surfaces) */
+  --liquid-bg:      rgba(255,255,255,0.66);
+  --liquid-border:  rgba(255,255,255,0.85);
+  --liquid-blur:    saturate(180%) blur(18px);
+  --liquid-shadow:  0 10px 34px rgba(0,0,0,0.12);
+  --liquid-sheen:   inset 0 1px 0 rgba(255,255,255,0.65);
+
+  /* Neumorphism */
+  --neu-bg:           #f5f5f7;
+  --neu-shadow-dark: rgba(0,0,0,0.09);
+  --neu-shadow-light: rgba(255,255,255,0.95);
 }
 
 /* ── Dark Theme ───────────────────────────────────────────── */
@@ -94,6 +106,18 @@
   --glass-border:  rgba(255,255,255,0.08);
   --glass-blur:    saturate(180%) blur(28px);
   --glass-shadow:  0 8px 40px rgba(0,0,0,0.60);
+
+  /* Liquid Glass (TWA / production surfaces — dark) */
+  --liquid-bg:      rgba(28,28,30,0.66);
+  --liquid-border:  rgba(255,255,255,0.08);
+  --liquid-blur:    saturate(180%) blur(22px);
+  --liquid-shadow:  0 10px 40px rgba(0,0,0,0.60);
+  --liquid-sheen:   inset 0 1px 0 rgba(255,255,255,0.06);
+
+  /* Neumorphism (dark) */
+  --neu-bg:           #141415;
+  --neu-shadow-dark: rgba(0,0,0,0.45);
+  --neu-shadow-light: rgba(255,255,255,0.06);
 }
 
 /* ── Base ─────────────────────────────────────────────────── */
@@ -119,6 +143,62 @@ body {
   -webkit-backdrop-filter: var(--glass-blur) !important;
   box-shadow: var(--glass-shadow) !important;
 }
+
+/* ── Liquid Glass (TWA / production surfaces) ─────────────── */
+.liquid-glass {
+  position: relative;
+  background: var(--liquid-bg);
+  border: 1px solid var(--liquid-border);
+  backdrop-filter: var(--liquid-blur);
+  -webkit-backdrop-filter: var(--liquid-blur);
+  box-shadow: var(--liquid-shadow);
+}
+.liquid-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--liquid-sheen);
+  pointer-events: none;
+}
+
+/* ── Neumorphism (buttons / shapes) ───────────────────────── */
+.neu, .neu-button, .neu-input {
+  background: var(--neu-bg);
+  box-shadow: 7px 7px 16px var(--neu-shadow-dark), -7px -7px 16px var(--neu-shadow-light);
+}
+.neu-button {
+  width: 100%;
+  padding: 13px 20px;
+  border: none;
+  border-radius: 16px;
+  color: var(--brand);
+  font-size: 15px;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: box-shadow var(--transition), transform var(--transition);
+}
+.neu-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 9px 9px 20px var(--neu-shadow-dark), -9px -9px 20px var(--neu-shadow-light);
+}
+.neu-button:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: inset 6px 6px 12px var(--neu-shadow-dark), inset -6px -6px 12px var(--neu-shadow-light);
+}
+.neu-button:disabled { opacity: 0.55; cursor: not-allowed; }
+.neu-input {
+  width: 100%;
+  padding: 11px 14px;
+  border: none;
+  border-radius: 14px;
+  font-size: 15px;
+  font-family: var(--font-sans);
+  color: var(--text);
+  outline: none;
+}
+.neu-input:focus { box-shadow: 4px 4px 10px var(--neu-shadow-dark), -4px -4px 10px var(--neu-shadow-light); }
 
 /* ── Auth page wrapper ────────────────────────────────────── */
 .auth-page {
