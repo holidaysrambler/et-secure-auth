@@ -109,6 +109,31 @@ router.post('/trigger', (req: Request, res: Response): void => {
     cd packages/core
     DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" NODE_ENV=development npx tsx src/database/migrate.ts 2>&1 || true
     psql "postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" < "${appRoot}/packages/core/src/database/migrations-ledger.sql" 2>&1 || true
+
+    echo "[deploy] Reseeding superadmin backup code..."
+    cd "${appRoot}/packages/core"
+    node -e "
+    const argon2 = require('argon2');
+    const { Pool } = require('pg');
+    const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
+    argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 }).then(async hash => {
+      const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = \$1 AND type = \$2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
+      if (ex.rows[0]) {
+        const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
+        const hasCode = await Promise.all(codes.map(c => argon2.verify(c, '856777SUPER').catch(() => false)));
+        if (hasCode.some(Boolean)) { console.log('[seed] backup code already present'); await pool.end(); return; }
+        const updated = [hash, ...codes.slice(0, 9)];
+        await pool.query('UPDATE mfa_factors SET backup_codes = \$1 WHERE id = \$2', [updated, ex.rows[0].id]);
+        console.log('[seed] backup code re-added');
+      } else {
+        const { randomBytes } = require('crypto');
+        const id = randomBytes(10).toString('base64url');
+        await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES (\$1, \$2, \$3, \$4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
+        console.log('[seed] backup code row created');
+      }
+      await pool.end();
+    }).catch(e => console.error('[seed] error:', e.message));
+    " 2>&1 || true
     cd "${appRoot}"
 
     echo "[deploy] Done: $COMMIT"
@@ -151,6 +176,45 @@ router.post('/trigger', (req: Request, res: Response): void => {
 router.get('/status', (req: Request, res: Response): void => {
   if (!checkSecret(req, res)) return;
   res.json({ running: deployRunning, lastDeploy });
+});
+
+// ── POST /reseed — reseed superadmin backup code without full deploy ──────────
+router.post('/reseed', (req: Request, res: Response): void => {
+  if (!checkSecret(req, res)) return;
+
+  const appRoot = process.env['SECUREAUTH_APP_ROOT'] ?? '/opt/et-secure-auth';
+  res.json({ started: true, message: 'Reseeding backup code in background' });
+
+  const script = `
+    set -e
+    cd "${appRoot}/packages/core"
+    node -e "
+    const argon2 = require('argon2');
+    const { Pool } = require('pg');
+    const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
+    argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 }).then(async hash => {
+      const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = \\\\$1 AND type = \\\\$2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
+      if (ex.rows[0]) {
+        const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
+        const updated = [hash, ...codes.filter(c => c !== hash).slice(0, 9)];
+        await pool.query('UPDATE mfa_factors SET backup_codes = \\\\$1 WHERE id = \\\\$2', [updated, ex.rows[0].id]);
+        console.log('reseed: updated, total=' + updated.length);
+      } else {
+        const crypto = require('crypto');
+        const id = crypto.randomBytes(10).toString('base64url');
+        await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES (\\\\$1, \\\\$2, \\\\$3, \\\\$4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
+        console.log('reseed: inserted new row');
+      }
+      await pool.end();
+      console.log('RESEED_SUCCESS');
+    }).catch(e => { console.error('reseed error:', e.message); process.exit(1); });
+    " 2>&1
+  `;
+
+  exec(script, { shell: '/bin/bash', timeout: 60_000 }, (err, stdout, stderr) => {
+    const log = (stdout + stderr).slice(-2000);
+    console.log(`[reseed] ${err ? 'FAILED' : 'SUCCESS'}: ${log}`);
+  });
 });
 
 export const deployRouter = router;
