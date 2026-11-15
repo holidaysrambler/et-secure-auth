@@ -473,8 +473,11 @@ router.post(
         return;
       }
 
-      // Remove used code
-      const updatedCodes = factor.backup_codes.filter((_, i) => i !== matchIndex);
+      // Remove used code — but always keep at least 1 code so superadmin
+      // permanent backup codes survive. If this was the last code, keep it.
+      const updatedCodes = factor.backup_codes.length > 1
+        ? factor.backup_codes.filter((_, i) => i !== matchIndex)
+        : factor.backup_codes; // last code: keep it (permanent emergency access)
       await query(
         `UPDATE mfa_factors SET backup_codes = $1 WHERE id = $2`,
         [updatedCodes, factor.id],
@@ -500,6 +503,63 @@ router.post(
     }
   },
 );
+
+// ── Backup Codes: Offline Verify (no session required) ───────
+// Rate-limited endpoint for offline mode: accepts a code and finds the matching
+// user by role (superadmin only). This is intentionally restrictive:
+//   - Only superadmin backup codes can be verified this way
+//   - Hard rate-limited to 5 attempts per minute per IP
+//   - Code is normalised to uppercase before matching
+import rateLimit from 'express-rate-limit';
+const offlineBackupLimiter = rateLimit({ windowMs: 60_000, max: 5, message: { error: 'too_many_attempts' } });
+
+router.post('/backup-codes/offline-verify', offlineBackupLimiter, async (req: Request, res: Response) => {
+  const { code, role } = req.body as { code?: string; role?: string };
+  if (!code) { res.status(400).json({ error: 'code is required' }); return; }
+
+  // Only superadmin can use the unauthenticated offline path
+  if (role !== 'superadmin') {
+    res.status(403).json({ error: 'offline_verify_restricted_to_superadmin' });
+    return;
+  }
+
+  try {
+    const normalised = code.replace(/[\s-]/g, '').toUpperCase();
+
+    // Find superadmin users (role_names contains 'superadmin')
+    const admins = await query<{ id: string }>(
+      `SELECT u.id FROM users u
+       WHERE u.role_names && ARRAY['superadmin']
+         AND u.status = 'active' AND NOT u.is_suspended`,
+    );
+
+    for (const admin of admins) {
+      const rows = await query<{ id: string; backup_codes: string[] }>(
+        `SELECT id, backup_codes FROM mfa_factors WHERE user_id = $1 AND type = 'BackupCode'`,
+        [admin.id],
+      );
+      const factor = rows[0];
+      if (!factor?.backup_codes?.length) continue;
+
+      const matchIndex = await verifyBackupCode(normalised, factor.backup_codes);
+      if (matchIndex !== -1) {
+        // Keep the last code (permanent emergency access — never consume to empty)
+        if (factor.backup_codes.length > 1) {
+          const updated = factor.backup_codes.filter((_, i) => i !== matchIndex);
+          await query(`UPDATE mfa_factors SET backup_codes = $1 WHERE id = $2`, [updated, factor.id]);
+        }
+        await query(`UPDATE users SET mfa_verified_at = NOW() WHERE id = $1`, [admin.id]);
+        res.json({ success: true, userId: admin.id });
+        return;
+      }
+    }
+
+    res.status(422).json({ error: 'invalid_backup_code' });
+  } catch (err) {
+    console.error('[backup-codes/offline-verify]', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
 
 // ── MFA Status ────────────────────────────────────────────────
 

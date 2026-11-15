@@ -223,13 +223,23 @@ export function MfaPage() {
     if (!code) { setError('Enter your backup code.'); return; }
     setError(null); setLoading(true);
     try {
+      const normalised = code.replace(/[\s-]/g, '').toUpperCase();
       const res = await fetch(apiUrl('/api/experience/mfa/backup-codes/verify'), {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Interaction-Uid': interactionUid },
-        body: JSON.stringify({ code: code.replace(/[\s-]/g, '') }),
+        body: JSON.stringify({ code: normalised }),
       });
       const data = await res.json() as { success?: boolean; remainingCodes?: number };
       if (!res.ok || !data.success) { setError('Invalid backup code.'); return; }
+
+      // Cache SHA-256 of this code for true-offline fallback on this device
+      try {
+        const msgBuffer = new TextEncoder().encode(normalised);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+        const hashHex = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem('sa_backup_code_hash', hashHex);
+      } catch { /* non-fatal */ }
+
       if ((data.remainingCodes ?? 10) <= 3) {
         setSuccess(`Only ${data.remainingCodes} backup codes left. Regenerate soon.`);
         setTimeout(() => completeMfa(interactionUid, redirectUri), 2000); return;

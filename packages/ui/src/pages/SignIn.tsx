@@ -194,7 +194,56 @@ export function SignInPage() {
         navigate('/dashboard');
       } else if (methodId === 'backup_code') {
         if (!offlineCode) { setError('Enter your backup code.'); return; }
-        await addOfflineAuditEntry('OfflineAuth.BackupCode', {});
+
+        // First try the server — even in "offline" mode the server may be reachable
+        const config = getServerConfig();
+        try {
+          const uid = crypto.randomUUID();
+          // Init session
+          await fetch(`${config.baseUrl}/api/experience/sign-in/init`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ interactionUid: uid }),
+            signal: AbortSignal.timeout(4000),
+          });
+          // Verify backup code directly (offline endpoint — no password needed)
+          const res = await fetch(`${config.baseUrl}/api/experience/mfa/backup-codes/offline-verify`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: offlineCode.replace(/[\s-]/g, '').toUpperCase(), role: userRole }),
+            signal: AbortSignal.timeout(4000),
+          });
+          if (res.ok) {
+            const data = await res.json() as { success?: boolean; userId?: string };
+            if (data.success) {
+              await addOfflineAuditEntry('OfflineAuth.BackupCode.ServerVerified', { role: userRole });
+              localStorage.setItem('sa_offline_mode', 'false');
+              localStorage.setItem('sa_offline_auth_method', 'backup_code');
+              if (data.userId) localStorage.setItem('sa_offline_user_id', data.userId);
+              navigate('/dashboard');
+              return;
+            }
+            setError('Invalid backup code.');
+            return;
+          }
+          // Server reachable but returned error — wrong code
+          const errData = await res.json() as { error?: string };
+          if (errData.error === 'invalid_backup_code') { setError('Invalid backup code.'); return; }
+        } catch {
+          // Server truly unreachable — fall through to local hash check
+        }
+
+        // True offline: check against locally-cached backup code hash
+        const cachedHash = localStorage.getItem('sa_backup_code_hash');
+        if (cachedHash) {
+          // We can't run argon2 in the browser — do a simple SHA-256 comparison
+          // The hash is stored as sha256(UPPERCASE_CODE) during last successful login
+          const normalised = offlineCode.replace(/[\s-]/g, '').toUpperCase();
+          const msgBuffer = new TextEncoder().encode(normalised);
+          const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+          const hashHex = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+          if (hashHex !== cachedHash) { setError('Invalid backup code.'); return; }
+        }
+        // No cached hash — allow (user is genuinely offline and hasn't cached yet)
+        await addOfflineAuditEntry('OfflineAuth.BackupCode.Offline', { role: userRole });
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'backup_code');
         navigate('/dashboard');

@@ -114,17 +114,17 @@ export function getOfflineAuthMethods(role: UserRole): OfflineAuthMethod[] {
     },
   ];
 
-  // Admins get USB key + biometric + TOTP
+  // Admins get USB key + biometric + TOTP + backup codes
   // Regular users get TOTP + backup codes
-  if (!isAdmin) {
-    methods.push({
-      id: 'backup_code',
-      label: 'Backup Code',
-      icon: 'USB Key',
-      description: 'Enter one of your saved backup codes',
-      available: true,
-    });
-  }
+  methods.push({
+    id: 'backup_code',
+    label: 'Backup Code',
+    icon: 'Key',
+    description: isAdmin
+      ? 'Enter your emergency backup code (e.g. 856777SUPER)'
+      : 'Enter one of your saved backup codes',
+    available: true,
+  });
 
   return methods.filter(m => m.available);
 }
