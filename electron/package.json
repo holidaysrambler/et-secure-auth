@@ -65,7 +65,10 @@
           ]
         }
       ],
-      "requestedExecutionLevel": "asInvoker"
+      "requestedExecutionLevel": "asInvoker",
+      "certificateFile": "./cert.pfx",
+      "privateKeyFile": "./key.pfx",
+      "password": "secureauth-selfsigned"
     },
     "nsis": {
       "oneClick": false,

@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { registerSW } from 'virtual:pwa-register';
 import { SignInPage } from './pages/SignIn.js';
 import { SignUpPage } from './pages/SignUp.js';
 import { MfaPage } from './pages/Mfa.js';
@@ -10,6 +11,9 @@ import { DeviceApprovalPage } from './pages/DeviceApproval.js';
 import { initTheme } from './lib/theme.js';
 import { startStatusMonitoring } from './lib/connection.js';
 import './styles/tokens.css';
+
+// PWA service worker registration (VitePWA — Workbox offline shell caching)
+registerSW({ immediate: true });
 
 // Initialise theme before first render (prevents FOUC)
 initTheme();
