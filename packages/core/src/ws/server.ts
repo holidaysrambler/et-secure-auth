@@ -130,7 +130,17 @@ export function pushToDevice(deviceId: string, payload: WsPushPayload): number {
 }
 
 export function attachWebSocketServer(server: HttpServer): WebSocketServer {
-  wss = new WebSocketServer({ server, path: WS_PATH });
+  wss = new WebSocketServer({
+    server,
+    path: WS_PATH,
+    // Negotiated per-message compression: applies only when the client offers
+    // it (all modern browsers do — including Electron/webviews), otherwise
+    // frames go out uncompressed, so unsupported clients lose nothing.
+    // threshold: only frames ≥256 B are compressed — the tiny ready/ping
+    // frames skip the compressor entirely; larger frames (challenge payloads,
+    // queue/config broadcasts) shrink in transit over TLS.
+    perMessageDeflate: { threshold: 256 },
+  });
 
   wss.on('connection', (ws, req) => {
     // Prevent unhandled 'error' events before authentication attaches handlers.

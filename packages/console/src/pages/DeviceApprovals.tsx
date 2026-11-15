@@ -7,6 +7,7 @@
  *   - totp     → admin authenticator app TOTP code
  *   - email_otp→ one-time code delivered to the admin email
  */
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -23,7 +24,7 @@ interface DeviceApproval {
 }
 
 const API = '/api/sessions';
-const hdr = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}` });
+const hdr = () => ({ Authorization: `Bearer ${getAdminToken() ?? ''}` });
 
 export function DeviceApprovalsPage() {
   const navigate = useNavigate();
@@ -51,7 +52,7 @@ export function DeviceApprovalsPage() {
   // Real-time push: subscribe to the core WebSocket channel (/ws) so new and
   // resolved challenges render instantly instead of waiting for a poll cycle.
   useEffect(() => {
-    const token = localStorage.getItem('sa_admin_token') ?? '';
+    const token = getAdminToken() ?? '';
     if (!token) return;
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';

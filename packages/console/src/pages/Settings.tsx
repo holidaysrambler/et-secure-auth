@@ -2,10 +2,11 @@
  * SecureAuth Admin Console — Settings Page
  * SMTP config, MFA policy, HOTP provisioning, Ledger verification.
  */
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useState, useEffect } from 'react';
 
 const API = '/api';
-const hdr = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}`, 'Content-Type': 'application/json' });
+const hdr = () => ({ Authorization: `Bearer ${getAdminToken() ?? ''}`, 'Content-Type': 'application/json' });
 
 type Tab = 'base-url' | 'smtp' | 'mfa' | 'hotp' | 'ledger' | 'admin-signup';
 
@@ -340,7 +341,7 @@ function AdminSignup() {
     if (password.length < 8) { setMsg('❌ Password must be at least 8 characters'); return; }
     setBusy(true); setMsg('');
     try {
-      const adminToken = localStorage.getItem('sa_admin_token') ?? '';
+      const adminToken = getAdminToken() ?? '';
       const res = await fetch(`${API}/admin/auth/signup`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adminToken, email, password, name, role }),

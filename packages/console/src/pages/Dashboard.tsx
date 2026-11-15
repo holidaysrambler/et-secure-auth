@@ -1,3 +1,4 @@
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState } from 'react';
 
 interface Stats { users?: number; applications?: number; organizations?: number; roles?: number }
@@ -10,7 +11,7 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('sa_admin_token') ?? '';
+    const token = getAdminToken() ?? '';
     const headers = { Authorization: `Bearer ${token}` };
 
     Promise.all([

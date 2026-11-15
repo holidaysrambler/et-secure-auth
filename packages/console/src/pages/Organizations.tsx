@@ -1,8 +1,9 @@
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState } from 'react';
 
 interface Org { id: string; name: string; description: string | null; mfa_policy: string; require_mfa: boolean; member_count: number; created_at: string }
 const API = '/api';
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}`, 'Content-Type': 'application/json' });
+const headers = () => ({ Authorization: `Bearer ${getAdminToken() ?? ''}`, 'Content-Type': 'application/json' });
 
 export function OrganizationsPage() {
   const [orgs, setOrgs]       = useState<Org[]>([]);

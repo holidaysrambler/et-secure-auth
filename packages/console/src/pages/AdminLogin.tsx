@@ -6,6 +6,7 @@
  *   - Offline: email + password → short-lived offline JWT (Electron only)
  * Pre-fills kptjms991@gmail.com as the default admin email.
  */
+import { setAdminToken } from '../lib/secureStore.js';
 import React, { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -94,7 +95,7 @@ export function AdminLoginPage() {
       }
 
       if (data.token) {
-        localStorage.setItem('sa_admin_token', data.token);
+        await setAdminToken(data.token);
         if (data.email) localStorage.setItem('sa_admin_email', data.email);
         if (data.name)  localStorage.setItem('sa_admin_name', data.name);
         navigate('/dashboard', { replace: true });
@@ -118,7 +119,7 @@ export function AdminLoginPage() {
         const result = await eAPI.offlineAuth({ deviceId, method: 'password' });
         if (result.error) throw new Error(result.error);
         // Store offline token
-        localStorage.setItem('sa_admin_token', result.offlineToken ?? '');
+        await setAdminToken(result.offlineToken ?? '');
         localStorage.setItem('sa_offline_mode', 'true');
         navigate('/dashboard', { replace: true });
         return;
@@ -132,7 +133,7 @@ export function AdminLoginPage() {
       });
       const data = await res.json() as { token?: string; error?: string };
       if (!res.ok || !data.token) throw new Error(data.error ?? 'Offline auth failed.');
-      localStorage.setItem('sa_admin_token', data.token);
+      await setAdminToken(data.token);
       localStorage.setItem('sa_offline_mode', 'true');
       navigate('/dashboard', { replace: true });
     } catch (err) {

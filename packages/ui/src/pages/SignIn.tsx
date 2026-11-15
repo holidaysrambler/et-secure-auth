@@ -13,6 +13,7 @@ import {
   getOfflineAuthMethods, addOfflineAuditEntry,
   type ConnectionStatus, type OfflineAuthMethod,
 } from '../lib/connection.js';
+import { setAdminToken } from '../lib/secureStore.js';
 import {
   IconShieldCheck, IconClipboard, IconSettings, IconRefresh, IconWifi, IconWifiOff, IconAlertTriangle,
 } from '../lib/icons.js';
@@ -127,7 +128,7 @@ export function SignInPage() {
         throw new Error(consentData.error ?? 'Failed to complete sign-in.');
       }
 
-      addOfflineAuditEntry('SignIn.Online.Success', { identifier });
+      await addOfflineAuditEntry('SignIn.Online.Success', { identifier });
       window.location.href = params.get('redirect_uri') ?? '/';
     } catch (err) {
       if (err instanceof TypeError) {
@@ -166,14 +167,14 @@ export function SignInPage() {
         // Generate a local challenge and sign it
         const challenge = crypto.randomUUID();
         const signature = await eAPI.biometricSign(challenge);
-        addOfflineAuditEntry('OfflineAuth.Biometric', { signature: signature.slice(0, 16) + '...' });
+        await addOfflineAuditEntry('OfflineAuth.Biometric', { signature: signature.slice(0, 16) + '...' });
         const authRes = await eAPI.offlineAuth({ deviceId, method: 'biometric' });
         const offlineToken = authRes?.offlineToken;
         // Store the offline token encrypted via the Electron OS keychain (safeStorage)
         if (offlineToken && eAPI.offlineStoreToken) {
           await eAPI.offlineStoreToken({ deviceId, token: offlineToken });
         }
-        if (offlineToken) localStorage.setItem('sa_admin_token', offlineToken);
+        if (offlineToken) await setAdminToken(offlineToken);
         // Store offline session
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'biometric');
@@ -182,18 +183,18 @@ export function SignInPage() {
         if (!offlineCode || offlineCode.length !== 6) {
           setError('Enter the 6-digit TOTP code.'); return;
         }
-        addOfflineAuditEntry('OfflineAuth.TOTP', { code: offlineCode.replace(/\s/g, '') });
+        await addOfflineAuditEntry('OfflineAuth.TOTP', { code: offlineCode.replace(/\s/g, '') });
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'totp');
         navigate('/dashboard');
       } else if (methodId === 'usb_key') {
-        addOfflineAuditEntry('OfflineAuth.USB', {});
+        await addOfflineAuditEntry('OfflineAuth.USB', {});
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'usb_key');
         navigate('/dashboard');
       } else if (methodId === 'backup_code') {
         if (!offlineCode) { setError('Enter your backup code.'); return; }
-        addOfflineAuditEntry('OfflineAuth.BackupCode', {});
+        await addOfflineAuditEntry('OfflineAuth.BackupCode', {});
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'backup_code');
         navigate('/dashboard');

@@ -1,3 +1,4 @@
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState } from 'react';
 
 interface Role {
@@ -6,7 +7,7 @@ interface Role {
 }
 
 const API = '/api';
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}`, 'Content-Type': 'application/json' });
+const headers = () => ({ Authorization: `Bearer ${getAdminToken() ?? ''}`, 'Content-Type': 'application/json' });
 
 export function RolesPage() {
   const [roles, setRoles]       = useState<Role[]>([]);

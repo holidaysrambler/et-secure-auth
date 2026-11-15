@@ -4,7 +4,14 @@
  * Detects online/offline status of the auth server.
  * Provides role-aware offline prompt logic.
  * Queues offline audit entries for sync when connectivity returns.
+ *
+ * Sensitive stored values (admin token, offline queues) go through
+ * secureStore so they are AES-GCM encrypted at rest where the platform
+ * allows it, with transparent plaintext fallback elsewhere.
  */
+import {
+  getAdminToken, encryptForStorage, decryptFromStorage,
+} from './secureStore.js';
 
 export type ConnectionStatus = 'online' | 'offline' | 'checking';
 
@@ -126,14 +133,23 @@ export interface OfflineAuditEntry {
   synced: boolean;
 }
 
-export function getOfflineQueue(): OfflineAuditEntry[] {
+export async function getOfflineQueue(): Promise<OfflineAuditEntry[]> {
   try {
-    return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) ?? '[]') as OfflineAuditEntry[];
+    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    if (!raw) return [];
+    const json = await decryptFromStorage(raw);
+    if (json === null) return []; // ciphertext without its key — treat as empty
+    return JSON.parse(json) as OfflineAuditEntry[];
   } catch { return []; }
 }
 
-export function addOfflineAuditEntry(event: string, payload: Record<string, unknown> = {}): void {
-  const queue = getOfflineQueue();
+/** Persist the queue, encrypting the whole blob at rest where supported. */
+async function saveOfflineQueue(queue: OfflineAuditEntry[]): Promise<void> {
+  localStorage.setItem(OFFLINE_QUEUE_KEY, await encryptForStorage(JSON.stringify(queue)));
+}
+
+export async function addOfflineAuditEntry(event: string, payload: Record<string, unknown> = {}): Promise<void> {
+  const queue = await getOfflineQueue();
   queue.push({
     id: crypto.randomUUID(),
     event,
@@ -141,17 +157,17 @@ export function addOfflineAuditEntry(event: string, payload: Record<string, unkn
     payload,
     synced: false,
   });
-  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+  await saveOfflineQueue(queue);
 }
 
 export async function syncOfflineAuditQueue(): Promise<number> {
-  const queue = getOfflineQueue();
+  const queue = await getOfflineQueue();
   const unsynced = queue.filter(e => !e.synced);
   if (unsynced.length === 0) return 0;
 
   try {
     const config = getServerConfig();
-    const token = localStorage.getItem('sa_admin_token') ?? '';
+    const token = getAdminToken() ?? '';
     const res = await fetch(`${config.baseUrl}/api/audit/sync`, {
       method: 'POST',
       headers: {
@@ -169,12 +185,12 @@ export async function syncOfflineAuditQueue(): Promise<number> {
       const data = await res.json() as { duplicate?: boolean };
       if (!data.duplicate) {
         const updated = queue.map(e => ({ ...e, synced: true }));
-        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(updated));
+        await saveOfflineQueue(updated);
         return unsynced.length;
       }
       // Duplicate acknowledgement — the server already has these entries.
       const updated = queue.map(e => ({ ...e, synced: true }));
-      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(updated));
+      await saveOfflineQueue(updated);
       return 0;
     }
     return 0;
@@ -227,12 +243,38 @@ function withOfflineStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectSto
 /** Queue an offline action (e.g. sign-in/MFA attempt) in IndexedDB */
 export async function enqueueOfflineAction(event: string, payload: Record<string, unknown>): Promise<void> {
   // keyPath is 'id', so the record must carry its own id — do not pass a key to put().
-  await withOfflineStore('readwrite', (store) => store.put({ id: crypto.randomUUID(), event, payload, createdAt: Date.now() }));
+  // The payload is stored as an encrypted JSON string where supported (legacy
+  // plaintext-object records still read fine via getPendingOfflineActions).
+  const storedPayload = await encryptForStorage(JSON.stringify(payload));
+  await withOfflineStore('readwrite', (store) =>
+    store.put({ id: crypto.randomUUID(), event, payload: storedPayload, createdAt: Date.now() }));
 }
 
-/** Drain pending offline actions from IndexedDB */
+/** Shape actually at rest: legacy records hold an object, current ones a string. */
+interface RawQueuedOfflineAction {
+  id: string;
+  event: string;
+  payload: unknown;
+  createdAt: number;
+}
+
+/** Drain pending offline actions from IndexedDB (payloads decrypted to objects) */
 export async function getPendingOfflineActions(): Promise<QueuedOfflineAction[]> {
-  const actions = await withOfflineStore<QueuedOfflineAction[]>('readonly', (store) => store.getAll() as IDBRequest<QueuedOfflineAction[]>);
+  const raw = await withOfflineStore<RawQueuedOfflineAction[]>('readonly', (store) => store.getAll() as IDBRequest<RawQueuedOfflineAction[]>);
+  const actions = await Promise.all(raw.map(async (a): Promise<QueuedOfflineAction> => {
+    const base = { id: a.id, event: a.event, createdAt: a.createdAt };
+    if (typeof a.payload !== 'string') {
+      // Legacy plaintext record — use as stored.
+      return { ...base, payload: (a.payload ?? {}) as Record<string, unknown> };
+    }
+    try {
+      const json = await decryptFromStorage(a.payload);
+      if (json === null) return { ...base, payload: {} }; // key lost → keep id/timestamp, empty payload
+      return { ...base, payload: JSON.parse(json) as Record<string, unknown> };
+    } catch {
+      return { ...base, payload: {} };
+    }
+  }));
   return actions.sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -302,7 +344,7 @@ export function startStatusMonitoring(intervalMs = 10000): void {
       if (newStatus === 'online') {
         void syncOfflineAuditQueue();
         const cfg = getServerConfig();
-        const tkn = localStorage.getItem('sa_admin_token') ?? undefined;
+        const tkn = getAdminToken() ?? undefined;
         void syncOfflineQueueViaIdb(cfg.baseUrl, tkn).catch(() => {});
       }
     }
@@ -327,10 +369,10 @@ export function onStatusChange(fn: (status: ConnectionStatus) => void): () => vo
   };
 }
 
-/** Build auth headers for API calls — includes Bearer token from localStorage */
+/** Build auth headers for API calls — includes Bearer token (in-memory cache post-hydration) */
 export function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = localStorage.getItem('sa_admin_token');
+  const token = getAdminToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
   return headers;
 }

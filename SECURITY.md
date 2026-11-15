@@ -85,6 +85,9 @@ Code: `packages/core/src/ws/server.ts`, `packages/core/src/middleware/security.t
 - **Offline sync** (`POST /api/audit/sync`) is idempotent via an
   `Idempotency-Key` header plus per-entry dedupe markers, so a flaky/retried
   connection can never double-append to the hash-chained ledger.
+- Frames may be compressed with **`permessage-deflate`** — negotiated per
+  connection, so only clients that support it get compressed frames and
+  everyone else falls back to uncompressed (`ws/server.ts`).
 
 ### Abuse / brute-force controls
 
@@ -158,11 +161,17 @@ SecureAuth does **not** protect against:
   hand-rolled, and this document exists to make review easy.
 - **Memory zeroing is best effort.** Kotlin/JS runtimes are garbage-collected;
   copies of secrets can survive in memory despite deliberate `Arrays.fill`.
-- **PWA offline storage is plaintext by platform constraint.** The offline
-  audit queue (IndexedDB/localStorage) and the admin token live in browser
-  storage — browsers offer no SQLCipher-style DB encryption. The *server* never
-  stores these in plaintext, and the token is validated (not trusted) on every
-  request. A native app or extension is stronger here.
+- **Browser storage encryption is origin-bound and best effort.** The admin
+  token and the offline queues are AES-256-GCM encrypted at rest via Web
+  Crypto, with a non-extractable key in IndexedDB
+  (`packages/ui/src/lib/secureStore.ts`, mirrored in `packages/console/src/lib`)
+  — but `crypto.subtle` only exists in a **secure context**: over plain
+  `http://` (e.g. a LAN-IP deployment) the browser withholds the API and
+  values are stored in plaintext exactly as before. Anyone who can run code
+  *in the origin* (XSS) can ask the browser to decrypt; client-side encryption
+  protects storage dumps/backups, not a compromised page. The *server* never
+  stores these values in plaintext, and the token is validated (not trusted)
+  on every request. A native app or extension is stronger here.
 - **WebSocket channel uses a static HMAC secret** (`WS_CHANNEL_SECRET`), so it
   has no forward secrecy; it is mitigated by per-challenge signatures, timing
   safe comparison, and TLS in transit. Set a strong secret in production — if
@@ -186,6 +195,7 @@ SecureAuth does **not** protect against:
 | Device HOTP secret (Android) | AES-256-GCM under StrongBox/TEE Keystore key |
 | Device HOTP secret (iOS) | Keychain `.biometryCurrentSet`, Secure Enclave keys |
 | Electron offline token | Electron `safeStorage` (DPAPI/TPM) |
+| Admin token + offline queues (browser) | AES-256-GCM (Web Crypto), non-extractable key in IndexedDB — secure contexts only, plaintext fallback otherwise |
 | WebSocket admin auth | Session token, SHA-256 lookup, timing-safe compare |
 | WebSocket device auth | HMAC-SHA256 per-challenge channel signature |
 | Transport | TLS (reverse proxy), HSTS in production |

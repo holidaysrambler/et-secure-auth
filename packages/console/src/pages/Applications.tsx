@@ -1,8 +1,9 @@
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState } from 'react';
 
 interface App { id: string; name: string; type: string; description: string | null; created_at: string }
 const API = '/api';
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}`, 'Content-Type': 'application/json' });
+const headers = () => ({ Authorization: `Bearer ${getAdminToken() ?? ''}`, 'Content-Type': 'application/json' });
 
 export function ApplicationsPage() {
   const [apps, setApps]       = useState<App[]>([]);

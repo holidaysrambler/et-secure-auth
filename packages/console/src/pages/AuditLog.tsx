@@ -1,3 +1,4 @@
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState } from 'react';
 
 interface Log {
@@ -8,7 +9,7 @@ interface Log {
 
 const API = '/api';
 const headers = () => ({
-  Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}`,
+  Authorization: `Bearer ${getAdminToken() ?? ''}`,
   'Content-Type': 'application/json',
 });
 

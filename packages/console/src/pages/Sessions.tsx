@@ -2,6 +2,7 @@
  * SecureAuth Admin Console — Active Sessions Dashboard
  * Stripe-style card grid showing real-time session status with revoke controls.
  */
+import { getAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState, useCallback } from 'react';
 
 interface Session {
@@ -14,7 +15,7 @@ interface OnlineUser {
 }
 
 const API = '/api/sessions';
-const hdr = () => ({ Authorization: `Bearer ${localStorage.getItem('sa_admin_token') ?? ''}` });
+const hdr = () => ({ Authorization: `Bearer ${getAdminToken() ?? ''}` });
 
 export function SessionsPage() {
   const [sessions, setSessions] = useState<Session[]>([]);

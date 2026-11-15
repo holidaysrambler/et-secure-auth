@@ -1,3 +1,4 @@
+import { getAdminToken, clearAdminToken } from '../lib/secureStore.js';
 import React, { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { initTheme, getTheme, setTheme, type Theme } from '../lib/theme.js';
@@ -44,7 +45,7 @@ export function Layout() {
   const [ready, setReady] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [adminName, setAdminName] = useState('');
-  const token = localStorage.getItem('sa_admin_token');
+  const token = getAdminToken();
 
   useEffect(() => {
     if (!token) { navigate('/login', { replace: true }); return; }
@@ -56,7 +57,7 @@ export function Layout() {
         setRemaining(Math.max(0, new Date(data.expiresAt).getTime() - Date.now()));
         setReady(true);
       })
-      .catch(() => { localStorage.removeItem('sa_admin_token'); navigate('/login', { replace: true }); });
+      .catch(() => { clearAdminToken(); navigate('/login', { replace: true }); });
   }, [navigate, token]);
 
   useEffect(() => {
@@ -66,12 +67,12 @@ export function Layout() {
   }, [ready]);
 
   useEffect(() => {
-    if (remaining === 0) { localStorage.removeItem('sa_admin_token'); navigate('/login', { replace: true }); }
+    if (remaining === 0) { clearAdminToken(); navigate('/login', { replace: true }); }
   }, [remaining, navigate]);
 
   async function logout() {
     await fetch('/api/admin/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token ?? ''}` } });
-    localStorage.removeItem('sa_admin_token');
+    clearAdminToken();
     navigate('/login', { replace: true });
   }
 
