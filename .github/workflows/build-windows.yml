@@ -32,27 +32,36 @@ jobs:
         working-directory: electron
         run: npm run build
 
+      # Zero-cost code signing: inject a self-signed PFX from secrets, or mint an
+      # ephemeral one with PowerShell's New-SelfSignedCertificate (always present
+      # on windows-latest — avoids Git Bash/openssl version and path quirks).
       - name: Prepare self-signed code-signing certificate (zero-cost)
         working-directory: electron
-        shell: bash
+        shell: powershell
         env:
           WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
         run: |
-          set -euo pipefail
-          if [ -n "${WINDOWS_SIGNING_PFX_BASE64:-}" ]; then
-            echo "Injecting self-signed PFX from GitHub Secrets"
-            printf '%s' "$WINDOWS_SIGNING_PFX_BASE64" | base64 -d > cert.pfx
-          else
-            echo "Generating ephemeral self-signed PFX (no paid certificate required)"
-            openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 \
-              -nodes -keyout key.pem -out cert.pem \
-              -subj "/CN=SecureAuth Self-Signed/O=engineersTech" \
-              -addext "subjectAltName=DNS:localhost" >/dev/null 2>&1
-            openssl pkcs12 -export -out cert.pfx -inkey key.pem -in cert.pem \
-              -passout "pass:secureauth-selfsigned" >/dev/null 2>&1
-            rm -f key.pem cert.pem
-          fi
-          ls -la cert.pfx
+          $ErrorActionPreference = 'Stop'
+          $password = 'secureauth-selfsigned'
+          $pfxPath = Join-Path $PWD 'cert.pfx'
+          if ($env:WINDOWS_SIGNING_PFX_BASE64) {
+            Write-Host 'Injecting self-signed PFX from GitHub Secrets'
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+          } else {
+            Write-Host 'Generating ephemeral self-signed PFX (no paid certificate required)'
+            $cert = New-SelfSignedCertificate `
+              -Type CodeSigningCert `
+              -Subject 'CN=SecureAuth Self-Signed, O=engineersTech' `
+              -CertStoreLocation 'Cert:\CurrentUser\My' `
+              -KeyExportPolicy Exportable `
+              -KeySpec Signature `
+              -HashAlgorithm SHA256 `
+              -NotAfter (Get-Date).AddYears(10)
+            $secure = ConvertTo-SecureString -String $password -Force -AsPlainText
+            Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $secure | Out-Null
+            Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force
+          }
+          Get-Item $pfxPath | Select-Object FullName, Length
 
       - name: Package Windows EXE (NSIS installer)
         working-directory: electron
