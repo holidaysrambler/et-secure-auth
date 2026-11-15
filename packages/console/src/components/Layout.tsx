@@ -12,15 +12,16 @@ import '../styles/tokens.css';
 initTheme();
 
 const nav = [
-  { to: '/dashboard',     Icon: IconActivity,    label: 'Dashboard' },
-  { to: '/users',         Icon: IconUsers,        label: 'Users' },
-  { to: '/sessions',      Icon: IconShieldCheck,  label: 'Active Sessions' },
+  { to: '/dashboard',       Icon: IconActivity,      label: 'Dashboard' },
+  { to: '/users',           Icon: IconUsers,          label: 'Users' },
+  { to: '/sessions',        Icon: IconShieldCheck,    label: 'Active Sessions' },
   { to: '/device-approvals', Icon: IconDeviceApproval, label: 'Device Approvals' },
-  { to: '/roles',         Icon: IconStar,         label: 'Roles & Permissions' },
-  { to: '/applications',  Icon: IconCode,         label: 'Applications' },
-  { to: '/organizations', Icon: IconBuilding,     label: 'Organizations' },
-  { to: '/settings',      Icon: IconSettings,     label: 'Settings' },
-  { to: '/logs',          Icon: IconClipboard,    label: 'Audit Logs' },
+  { to: '/pending-devices', Icon: IconDatabase,       label: 'Pending Devices' },
+  { to: '/roles',           Icon: IconStar,           label: 'Roles & Permissions' },
+  { to: '/applications',    Icon: IconCode,           label: 'Applications' },
+  { to: '/organizations',   Icon: IconBuilding,       label: 'Organizations' },
+  { to: '/settings',        Icon: IconSettings,       label: 'Settings' },
+  { to: '/logs',            Icon: IconClipboard,      label: 'Audit Logs' },
 ];
 
 function ThemeBtn() {

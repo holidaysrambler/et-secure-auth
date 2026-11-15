@@ -14,6 +14,7 @@ import { AuditLogPage } from './pages/AuditLog.js';
 import { AdminLoginPage } from './pages/AdminLogin.js';
 import { SessionsPage } from './pages/Sessions.js';
 import { DeviceApprovalsPage } from './pages/DeviceApprovals.js';
+import { PendingDevicesPage } from './pages/PendingDevices.js';
 import { SettingsPage } from './pages/Settings.js';
 
 initTheme();
@@ -36,6 +37,7 @@ async function boot(): Promise<void> {
             <Route path="/organizations"  element={<OrganizationsPage />} />
             <Route path="/sessions"       element={<SessionsPage />} />
             <Route path="/device-approvals" element={<DeviceApprovalsPage />} />
+            <Route path="/pending-devices" element={<PendingDevicesPage />} />
             <Route path="/settings"       element={<SettingsPage />} />
             <Route path="/logs"           element={<AuditLogPage />} />
           </Route>

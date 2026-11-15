@@ -82,14 +82,13 @@ router.post('/trigger', (req: Request, res: Response): void => {
     npm install --legacy-peer-deps 2>&1 | tail -2
 
     echo "[deploy] Building core..."
-    cd packages/core && npx tsc -p tsconfig.json
+    cd packages/core && npx --yes tsc -p tsconfig.json
     cd "${appRoot}"
 
     echo "[deploy] Building UI..."
     cd packages/ui
     npm install --legacy-peer-deps 2>&1 | tail -1
-    # Use root-level vite which is guaranteed to exist after root npm install
-    "${appRoot}/node_modules/.bin/vite" build 2>&1 | tail -4
+    npx --yes vite build 2>&1 | tail -4
     echo "[deploy] UI dist:"
     ls "${appRoot}/packages/ui/dist/" 2>&1 | head -3
     cd "${appRoot}"
@@ -97,7 +96,7 @@ router.post('/trigger', (req: Request, res: Response): void => {
     echo "[deploy] Building console..."
     cd packages/console
     npm install --legacy-peer-deps 2>&1 | tail -1
-    "${appRoot}/node_modules/.bin/vite" build 2>&1 | tail -4
+    npx --yes vite build 2>&1 | tail -4
     echo "[deploy] Console dist:"
     ls "${appRoot}/packages/console/dist/" 2>&1 | head -3
     cd "${appRoot}"

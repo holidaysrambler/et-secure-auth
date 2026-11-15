@@ -39,6 +39,8 @@ import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
 import { deployRouter } from './routes/deploy.js';
 import { onboardingRouter } from './routes/onboarding.js';
+import { deviceActivityRouter } from './routes/deviceActivity.js';
+import { ismsRouter } from './routes/ismsConnector.js';
 import { attachWebSocketServer } from './ws/server.js';
 import {
   burstLimiter, strictAuthLimiter, bruteForceProtection,
@@ -162,6 +164,8 @@ app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);
 app.use('/api/admin/deploy',   deployRouter);
 app.use('/api/onboarding',     onboardingRouter);
+app.use('/api/device-activity', deviceActivityRouter);
+app.use('/api/integrations/isms', ismsRouter);
 
 // ── Experience API ────────────────────────────────────────────
 app.use('/api/experience/sign-in', strictAuthLimiter(), bruteForceProtection(), signInRouter);
