@@ -386,7 +386,7 @@ export function MfaEnrollPage() {
   return (
     <AuthCard>
       <div style={{ textAlign: 'center', padding: '32px 0' }}>
-        <div style={{ fontSize: 48, marginBottom: 16 }}>✅</div>
+        <div style={{ fontSize: 48, marginBottom: 16 }}></div>
         <h1 style={s.title}>Enrollment complete</h1>
         <SuccessMsg msg={success} />
         {backupCodes.length > 0 && (

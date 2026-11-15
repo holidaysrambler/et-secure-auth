@@ -86,21 +86,21 @@ export function getOfflineAuthMethods(role: UserRole): OfflineAuthMethod[] {
     {
       id: 'biometric',
       label: isAdmin ? 'Biometric (Windows Hello / Touch ID / Fingerprint)' : 'Biometric',
-      icon: '👆',
+      icon: 'Fingerprint',
       description: 'Use your device biometric to sign in offline',
       available: !!localStorage.getItem('secureauth_device_id'),
     },
     {
       id: 'usb_key',
       label: 'USB Encryption Key',
-      icon: '🗝',
+      icon: 'USB Key',
       description: 'Insert your USB drive with the encryption key file',
       available: true, // USB can be inserted at any time
     },
     {
       id: 'totp',
       label: 'Authenticator App (TOTP)',
-      icon: '🔐',
+      icon: 'TOTP',
       description: 'Enter a 6-digit code from your authenticator app',
       available: true, // TOTP works offline (time-based, no server needed)
     },
@@ -112,7 +112,7 @@ export function getOfflineAuthMethods(role: UserRole): OfflineAuthMethod[] {
     methods.push({
       id: 'backup_code',
       label: 'Backup Code',
-      icon: '🗝',
+      icon: 'USB Key',
       description: 'Enter one of your saved backup codes',
       available: true,
     });

@@ -41,16 +41,16 @@ const EVENT_GROUPS: Record<string, string[]> = {
 
 // Icon per event key prefix
 function eventIcon(key: string): string {
-  if (key.includes('Biometric'))   return '👆';
-  if (key.includes('WebAuthn') || key.includes('UsbToken')) return '🔑';
-  if (key.includes('Totp'))        return '🔐';
-  if (key.includes('Otp'))         return '📧';
-  if (key.includes('BackupCode'))  return '🗝';
-  if (key.includes('Offline'))     return '📴';
-  if (key.includes('Admin'))       return '🛡';
-  if (key.includes('SignIn'))      return '🔓';
-  if (key.includes('Register'))    return '✅';
-  return '📋';
+  if (key.includes('Biometric'))   return '';
+  if (key.includes('WebAuthn') || key.includes('UsbToken')) return '';
+  if (key.includes('Totp'))        return '';
+  if (key.includes('Otp'))         return '';
+  if (key.includes('BackupCode'))  return '';
+  if (key.includes('Offline'))     return '';
+  if (key.includes('Admin'))       return '';
+  if (key.includes('SignIn'))      return '';
+  if (key.includes('Register'))    return '';
+  return '';
 }
 
 export function AuditLogPage() {
@@ -109,8 +109,8 @@ export function AuditLogPage() {
           style={{ ...inp, flex: 'none', width: 140 }}
         >
           <option value="">All results</option>
-          <option value="Success">✅ Success</option>
-          <option value="Error">❌ Error</option>
+          <option value="Success"> Success</option>
+          <option value="Error"> Error</option>
         </select>
         <button onClick={() => { setFilterKey(''); setFilterResult(''); setPage(1); }} style={{ ...pgBtn, padding: '8px 14px' }}>
           Clear

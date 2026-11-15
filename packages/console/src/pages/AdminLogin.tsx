@@ -152,13 +152,13 @@ export function AdminLoginPage() {
           {needsOtp
             ? 'Verify this device with the code sent to your email.'
             : isOffline
-            ? '⚠ Server unreachable — offline mode available.'
+            ? 'Server unreachable — offline mode available.'
             : 'Sign in to the SecureAuth control plane.'}
         </p>
 
         {isOffline && (
           <div style={warnBox}>
-            🔴 Server offline. Use offline authentication to access cached data.
+             Server offline. Use offline authentication to access cached data.
           </div>
         )}
 

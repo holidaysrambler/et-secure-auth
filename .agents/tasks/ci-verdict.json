@@ -1,0 +1,1 @@
+{"verdict": "PENDING", "details": "All 7 workflows failed due to GitHub Actions billing issue: 'The job was not started because recent account payments have failed or your spending limit needs to be increased.' This is not a code error — no fix can be pushed to resolve it. The GitHub account billing must be resolved at https://github.com/settings/billing before CI can run."}

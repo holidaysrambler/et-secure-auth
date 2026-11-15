@@ -9,12 +9,36 @@
 import { z } from 'zod';
 
 // ── Offline sync (PWA IndexedDB queue → /api/audit/sync) ─────
+//
+// Zero-trust signing protocol (single source of truth — the message
+// construction below is mirrored EXACTLY by:
+//   client: packages/{ui,console}/src/lib/secureStore.ts signedEntryMessage()
+//   server: packages/core/src/utils/entrySignature.ts signedEntryMessage()
+// and must stay byte-identical on both sides):
+//
+//   message    = UTF-8 bytes of
+//                JSON.stringify({ id, event, timestamp, payload })
+//                — field order id → event → timestamp → payload is part of
+//                the contract; `id` is omitted (undefined ⇒ dropped) when
+//                absent. Nested `payload` key order is preserved by JSON
+//                round-tripping on both engines.
+//   signature  = Web Crypto ECDSA P-256 / SHA-256 over `message`,
+//                raw r‖s (64 bytes), base64-encoded.
+//   publicKeyId = lowercase hex of SHA-256(SPKI DER), registered at the
+//                login handshake via POST /api/signing-keys.
+//
+// /api/audit/sync verifies every entry against its registered key BEFORE
+// touching the ledger; unsigned or unregistered entries are rejected.
 export const OfflineSyncEntrySchema = z.object({
   // Client-generated UUID used for per-entry idempotency (dedupe on retry).
   id: z.string().min(1).max(128).optional(),
   event: z.string().min(1).max(256),
   timestamp: z.string().min(1).max(64),
   payload: z.record(z.string(), z.unknown()).default({}),
+  // base64 raw ECDSA P-256 signature over the signed-entry message.
+  signature: z.string().min(1).max(256),
+  // hex sha256 of the registered SPKI public key that produced `signature`.
+  publicKeyId: z.string().min(1).max(128),
 });
 export type OfflineSyncEntry = z.infer<typeof OfflineSyncEntrySchema>;
 
@@ -30,6 +54,22 @@ export const OfflineSyncResponseSchema = z.object({
   duplicate: z.boolean().optional(),
 });
 export type OfflineSyncResponse = z.infer<typeof OfflineSyncResponseSchema>;
+
+// ── Signing-key registration handshake (login → POST /api/signing-keys) ──
+// Called while the login is authenticated (admin session Bearer, OIDC JWT,
+// or X-Interaction-Uid after password verification). Idempotent: the same
+// publicKeyId may be re-registered (updates last_seen_at).
+export const SigningKeyRegistrationSchema = z.object({
+  publicKeyId: z.string().min(32).max(128),   // hex sha256 of SPKI DER
+  publicKeySpki: z.string().min(64).max(1024), // base64 DER SubjectPublicKeyInfo
+});
+export type SigningKeyRegistration = z.infer<typeof SigningKeyRegistrationSchema>;
+
+export const SigningKeyRegistrationResponseSchema = z.object({
+  success: z.boolean(),
+  publicKeyId: z.string(),
+});
+export type SigningKeyRegistrationResponse = z.infer<typeof SigningKeyRegistrationResponseSchema>;
 
 // ── Device approval gate ─────────────────────────────────────
 export const DeviceApprovalMethodSchema = z.enum(['push', 'totp', 'email_otp']);

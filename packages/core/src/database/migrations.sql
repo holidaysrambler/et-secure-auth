@@ -474,3 +474,30 @@ UPDATE sign_in_experience
 SET mfa = mfa || '{"factors":["Totp","WebAuthn","BackupCode","UsbToken","Biometric"]}'::jsonb
 WHERE id = 'default'
   AND NOT mfa->'factors' @> '"UsbToken"';
+
+-- ── Zero-trust offline signing keys ───────────────────────────
+-- One row per device-held ECDSA P-256 public key registered at the
+-- login handshake (POST /api/signing-keys). /api/audit/sync verifies
+-- every queued entry's ECDSA signature against the key whose id is
+-- entry.publicKeyId BEFORE any ledger append — an unregistered key,
+-- a mismatched public key, or a bad signature rejects the whole
+-- batch with 403. The private half never leaves the device
+-- (non-extractable in IndexedDB), so a stolen database row grants
+-- nothing: it holds public keys only.
+--   public_key_id   = lowercase hex of SHA-256(SPKI DER) — primary key
+--   public_key_spki = base64 DER SubjectPublicKeyInfo (SPKI), the
+--                     canonical key encoding verified against
+--   owner_id        = admin/user id that registered the key
+--   owner_kind      = which principal authenticated the handshake
+--   registered_ip   = IP of the handshake (forensics)
+CREATE TABLE IF NOT EXISTS admin_signing_keys (
+  public_key_id   VARCHAR(128) PRIMARY KEY,
+  public_key_spki TEXT         NOT NULL,
+  owner_id        VARCHAR(64),
+  owner_kind      VARCHAR(32),
+  registered_ip   VARCHAR(64),
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  last_seen_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  revoked_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_admin_signing_keys_owner ON admin_signing_keys(owner_id);

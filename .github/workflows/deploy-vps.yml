@@ -24,7 +24,7 @@ jobs:
           #!/bin/bash
           set -e
           cd /opt/et-secure-auth
-          git remote set-url origin "https://x-access-token:GHTOKEN_PLACEHOLDER@github.com/etside/et-secure-auth.git"
+          git remote set-url origin "https://x-access-token:GHTOKEN_PLACEHOLDER@github.com/holidaysrambler/et-secure-auth.git"
           git fetch origin --quiet && git reset --hard origin/main
           echo "Code: $(git log -1 --oneline)"
           grep -q "^DEPLOY_SECRET=" .env && \

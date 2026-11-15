@@ -34,6 +34,7 @@ import { auditLogRouter } from './routes/auditLog.js';
 import { signInRouter } from './routes/signIn.js';
 import { mfaRouter } from './routes/mfa.js';
 import { adminAuthRouter } from './routes/adminAuth.js';
+import { signingKeysRouter } from './routes/signingKeys.js';
 import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
 import { deployRouter } from './routes/deploy.js';
@@ -151,6 +152,10 @@ app.use('/api/organizations',  organizationsRouter);
 app.use('/api/logs',           auditLogRouter);
 // Sync route must be accessible without auth (offline devices sync when they come back online)
 app.use('/api/audit',          auditLogRouter);
+// Signing-key handshake: authenticated by requireAuth() inside the route
+// (admin session / OIDC JWT / X-Interaction-Uid). Covered by the global
+// burstLimiter above.
+app.use('/api/signing-keys',   signingKeysRouter);
 app.use('/api/admin/auth',     strictAuthLimiter(), bruteForceProtection(), adminAuthRouter);
 app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);

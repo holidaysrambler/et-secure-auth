@@ -12,6 +12,7 @@ import { query } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { appendLedger } from '../ledger/chain.js';
+import { verifySyncBatch } from '../utils/entrySignature.js';
 import { OfflineSyncRequestSchema } from '@secure-auth/schemas';
 
 const router = Router();
@@ -85,6 +86,19 @@ router.post('/sync', async (req: Request, res: Response) => {
     }
   }
 
+  // Zero-trust gate: verify EVERY entry's ECDSA P-256 signature against the
+  // public key registered at the device's login handshake, BEFORE any
+  // receipt/claim/ledger write. All-or-nothing — one unverifiable entry
+  // rejects the whole batch (fail closed), so a forged queue can never
+  // append anything to the hash-chained ledger. (Placed after the
+  // idempotency fast path so an already-processed batch still
+  // acknowledges as duplicate even if its key was later revoked.)
+  const verified = await verifySyncBatch(entries);
+  if (!verified.ok) {
+    res.status(403).json({ error: verified.reason });
+    return;
+  }
+
   let synced = 0;
   for (const entry of entries) {
     // Per-entry idempotency: use the client-provided id when present, else a
@@ -107,7 +121,14 @@ router.post('/sync', async (req: Request, res: Response) => {
     try {
       await appendLedger({
         eventKey: `OfflineSync.${entry.event}`,
-        payload: { ...entry.payload, originalTimestamp: entry.timestamp, idempotencyKey },
+        payload: {
+          ...entry.payload,
+          originalTimestamp: entry.timestamp,
+          idempotencyKey,
+          // Provenance: which registered device key signed this entry
+          // (verified above before any write).
+          signedBy: entry.publicKeyId,
+        },
       });
       synced++;
     } catch {

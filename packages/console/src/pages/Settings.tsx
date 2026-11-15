@@ -20,8 +20,8 @@ export function SettingsPage() {
 
       <div style={{ display: 'flex', gap: 4, background: 'var(--bg)', borderRadius: 8, padding: 3, marginBottom: 24, width: 'fit-content', flexWrap: 'wrap' }}>
         {([
-          ['base-url', '🌐 Base URL'], ['smtp', '📧 SMTP'], ['mfa', '🔐 MFA Policy'],
-          ['hotp', '🔑 HOTP'], ['admin-signup', '👤 New Admin'], ['ledger', '⛓ Ledger'],
+          ['base-url', ' Base URL'], ['smtp', ' SMTP'], ['mfa', ' MFA Policy'],
+          ['hotp', ' HOTP'], ['admin-signup', '👤 New Admin'], ['ledger', ' Ledger'],
         ] as [Tab, string][]).map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)}
             style={{ padding: '8px 18px', borderRadius: 6, border: 0, cursor: 'pointer', fontSize: 13, fontWeight: 600,
@@ -64,10 +64,10 @@ function SmtpSettings() {
       const body: Record<string, unknown> = { host: cfg.host, port: cfg.port, secure: cfg.secure, user: cfg.user, from: cfg.from };
       if (pass) body.pass = pass;
       await fetch(`${API}/settings/smtp`, { method: 'PUT', headers: hdr(), body: JSON.stringify(body) });
-      setMsg('✅ SMTP saved');
+      setMsg(' SMTP saved');
       setPass('');
       void load();
-    } catch { setMsg('❌ Save failed'); } finally { setBusy(false); }
+    } catch { setMsg(' Save failed'); } finally { setBusy(false); }
   }
 
   async function test() {
@@ -75,8 +75,8 @@ function SmtpSettings() {
     try {
       const res = await fetch(`${API}/settings/smtp/test`, { method: 'POST', headers: hdr(), body: JSON.stringify({ to: testEmail }) });
       const d = await res.json() as { success?: boolean; error?: string };
-      setMsg(d.success ? `✅ Test email sent to ${testEmail}` : `❌ ${d.error ?? 'Failed'}`);
-    } catch { setMsg('❌ Test failed'); } finally { setBusy(false); }
+      setMsg(d.success ? ` Test email sent to ${testEmail}` : ` ${d.error ?? 'Failed'}`);
+    } catch { setMsg(' Test failed'); } finally { setBusy(false); }
   }
 
   return (
@@ -135,8 +135,8 @@ function MfaPolicy() {
     setBusy(true); setMsg('');
     try {
       await fetch(`${API}/settings/mfa-policy`, { method: 'PUT', headers: hdr(), body: JSON.stringify({ factors, policy }) });
-      setMsg('✅ MFA policy updated');
-    } catch { setMsg('❌ Failed'); } finally { setBusy(false); }
+      setMsg(' MFA policy updated');
+    } catch { setMsg(' Failed'); } finally { setBusy(false); }
   }
 
   return (
@@ -188,10 +188,10 @@ function HotpProvision() {
         body: JSON.stringify({ userId, label }),
       });
       const d = await res.json() as typeof result & { error?: string };
-      if (!res.ok) { setMsg(`❌ ${d.error ?? 'Failed'}`); return; }
+      if (!res.ok) { setMsg(` ${d.error ?? 'Failed'}`); return; }
       setResult(d);
-      setMsg('✅ HOTP provisioned — QR shown once');
-    } catch { setMsg('❌ Failed'); } finally { setBusy(false); }
+      setMsg(' HOTP provisioned — QR shown once');
+    } catch { setMsg(' Failed'); } finally { setBusy(false); }
   }
 
   return (
@@ -251,7 +251,7 @@ function LedgerPanel() {
         {verify && (
           <div style={{ padding: 16, borderRadius: 8, background: verify.valid ? 'var(--success-bg)' : 'var(--error-bg)', marginBottom: 20 }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: verify.valid ? 'var(--success)' : 'var(--error)' }}>
-              {verify.valid ? '✅ Chain intact' : '❌ Chain broken'}
+              {verify.valid ? ' Chain intact' : ' Chain broken'}
             </div>
             <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>{verify.message}</div>
             {verify.brokenAt && <div style={{ fontSize: 13, color: 'var(--error)', marginTop: 4 }}>Broken at entry #{verify.brokenAt}</div>}
@@ -307,8 +307,8 @@ function BaseUrlSettings() {
     try {
       const origins = corsOrigins.split(',').map(s => s.trim()).filter(Boolean);
       await fetch(`${API}/settings/base-url`, { method: 'PUT', headers: hdr(), body: JSON.stringify({ baseUrl, corsOrigins: origins }) });
-      setMsg('✅ Base URL updated. Restart the service for changes to take full effect.');
-    } catch { setMsg('❌ Failed'); } finally { setBusy(false); }
+      setMsg(' Base URL updated. Restart the service for changes to take full effect.');
+    } catch { setMsg(' Failed'); } finally { setBusy(false); }
   }
   return (
     <Card title="App Base URL & CORS">
@@ -336,9 +336,9 @@ function AdminSignup() {
   const [busy, setBusy]         = useState(false);
 
   async function signup() {
-    if (!email || !password) { setMsg('❌ Email and password are required'); return; }
-    if (password !== confirm) { setMsg('❌ Passwords do not match'); return; }
-    if (password.length < 8) { setMsg('❌ Password must be at least 8 characters'); return; }
+    if (!email || !password) { setMsg(' Email and password are required'); return; }
+    if (password !== confirm) { setMsg(' Passwords do not match'); return; }
+    if (password.length < 8) { setMsg(' Password must be at least 8 characters'); return; }
     setBusy(true); setMsg('');
     try {
       const adminToken = getAdminToken() ?? '';
@@ -348,12 +348,12 @@ function AdminSignup() {
       });
       const d = await res.json() as { success?: boolean; error?: string; message?: string };
       if (!res.ok || !d.success) {
-        setMsg(`❌ ${d.error === 'email_already_exists' ? 'An admin with this email already exists' : d.error ?? 'Failed'}`);
+        setMsg(` ${d.error === 'email_already_exists' ? 'An admin with this email already exists' : d.error ?? 'Failed'}`);
         return;
       }
-      setMsg(`✅ ${d.message ?? 'Admin account created'}`);
+      setMsg(` ${d.message ?? 'Admin account created'}`);
       setEmail(''); setPassword(''); setConfirm(''); setName('');
-    } catch { setMsg('❌ Network error'); } finally { setBusy(false); }
+    } catch { setMsg(' Network error'); } finally { setBusy(false); }
   }
 
   return (
@@ -391,7 +391,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 function Msg({ msg }: { msg: string }) {
   if (!msg) return null;
-  return <div style={{ padding: '10px 14px', borderRadius: 8, background: msg.includes('✅') ? 'var(--success-bg)' : 'var(--error-bg)', color: msg.includes('✅') ? 'var(--success)' : 'var(--error)', fontSize: 13, marginBottom: 16 }}>{msg}</div>;
+  return <div style={{ padding: '10px 14px', borderRadius: 8, background: msg.includes('') ? 'var(--success-bg)' : 'var(--error-bg)', color: msg.includes('') ? 'var(--success)' : 'var(--error)', fontSize: 13, marginBottom: 16 }}>{msg}</div>;
 }
 function Input({ label, value, onChange, type, placeholder }: { label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string }) {
   return <div><label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6 }}>{label}</label><input type={type ?? 'text'} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} style={inputStyle} /></div>;
@@ -400,8 +400,8 @@ function Btn({ children, onClick, disabled, style }: { children: React.ReactNode
   return <button onClick={onClick} disabled={disabled} style={{ padding: '10px 20px', borderRadius: 8, border: 0, background: 'var(--brand)', color: '#fff', fontWeight: 600, fontSize: 14, cursor: disabled ? 'wait' : 'pointer', ...style }}>{children}</button>;
 }
 function factorIcon(f: string) {
-  const map: Record<string, string> = { Totp: '🔐', WebAuthn: '🔑', UsbToken: '🗝', Biometric: '👆', EmailOtp: '📧', SmsOtp: '📱', Hotp: '🔑', BackupCode: '🗝' };
-  return map[f] ?? '📋';
+  const map: Record<string, string> = { Totp: '', WebAuthn: '', UsbToken: '', Biometric: '', EmailOtp: '', SmsOtp: '', Hotp: '', BackupCode: '' };
+  return map[f] ?? '';
 }
 const fieldGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 };
 const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1.5px solid var(--border)', borderRadius: 8, fontSize: 14, outline: 'none' };
