@@ -27,8 +27,16 @@ export function getServerConfig(): ServerConfig {
   if (stored) {
     try { return JSON.parse(stored) as ServerConfig; } catch { /* fall through */ }
   }
-  // Default: same origin (works when served from VPS directly)
-  return { baseUrl: window.location.origin };
+  // Default: use the VPS server URL. When the app is served FROM the VPS,
+  // window.location.origin matches. When opened from Electron/APK/PWA on
+  // a different device, this ensures it connects to the right server.
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  // If served from localhost or the VPS IP, use same origin
+  if (origin.includes('100.124.118.90') || origin.includes('localhost') || origin.includes('127.0.0.1')) {
+    return { baseUrl: origin };
+  }
+  // Default to VPS Tailscale IP — the canonical production server
+  return { baseUrl: 'http://100.124.118.90:3001' };
 }
 
 export function setServerConfig(config: ServerConfig): void {

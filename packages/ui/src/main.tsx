@@ -6,6 +6,7 @@ import { SignInPage } from './pages/SignIn.js';
 import { SignUpPage } from './pages/SignUp.js';
 import { MfaPage } from './pages/Mfa.js';
 import { MfaEnrollPage } from './pages/MfaEnroll.js';
+import { OnboardingPage } from './pages/Onboarding.js';
 import { ForgotPasswordPage } from './pages/ForgotPassword.js';
 import { DeviceApprovalPage } from './pages/DeviceApproval.js';
 import { initTheme } from './lib/theme.js';
@@ -35,6 +36,7 @@ async function boot(): Promise<void> {
           <Route path="/sign-up"         element={<SignUpPage />} />
           <Route path="/mfa"             element={<MfaPage />} />
           <Route path="/mfa/enroll"      element={<MfaEnrollPage />} />
+          <Route path="/onboarding"     element={<OnboardingPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/device-approval" element={<DeviceApprovalPage />} />
           <Route path="*"                element={<Navigate to="/sign-in" replace />} />

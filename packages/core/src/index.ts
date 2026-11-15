@@ -38,6 +38,7 @@ import { signingKeysRouter } from './routes/signingKeys.js';
 import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
 import { deployRouter } from './routes/deploy.js';
+import { onboardingRouter } from './routes/onboarding.js';
 import { attachWebSocketServer } from './ws/server.js';
 import {
   burstLimiter, strictAuthLimiter, bruteForceProtection,
@@ -160,6 +161,7 @@ app.use('/api/admin/auth',     strictAuthLimiter(), bruteForceProtection(), admi
 app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);
 app.use('/api/admin/deploy',   deployRouter);
+app.use('/api/onboarding',     onboardingRouter);
 
 // ── Experience API ────────────────────────────────────────────
 app.use('/api/experience/sign-in', strictAuthLimiter(), bruteForceProtection(), signInRouter);
