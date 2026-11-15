@@ -7,9 +7,12 @@
  *   3. Slow client detection — timeout on slow request bodies
  *   4. Suspicious pattern detection — known attack signatures
  *   5. IP reputation — temporary bans after threshold violations
+ *   6. Request ID injection — correlation for audit logs
+ *   7. Additional security headers — Referrer-Policy, Permissions-Policy
  */
 import type { Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
+import * as crypto from 'node:crypto';
 
 // ── 1. Brute Force Prevention ────────────────────────────────
 
@@ -222,3 +225,37 @@ setInterval(() => {
     }
   }
 }, 5 * 60 * 1000); // Run every 5 minutes
+
+// ── 7. Request ID — correlation across logs ───────────────────
+
+/** Inject X-Request-ID on every request (use existing or generate) */
+export function requestId() {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const existing = req.headers['x-request-id'];
+    const id = typeof existing === 'string' && existing.length <= 64
+      ? existing
+      : crypto.randomUUID();
+    req.headers['x-request-id'] = id;
+    res.set('X-Request-ID', id);
+    next();
+  };
+}
+
+// ── 8. Additional security headers ───────────────────────────
+
+/** Referrer-Policy + Permissions-Policy + CORP headers */
+export function additionalSecurityHeaders() {
+  return (_req: Request, res: Response, next: NextFunction): void => {
+    // Don't leak URL in Referer header to external origins
+    res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // Restrict browser features that are unnecessary for an auth app
+    res.set('Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()');
+    // Cross-Origin isolation headers (enable SharedArrayBuffer if ever needed)
+    res.set('Cross-Origin-Opener-Policy', 'same-origin');
+    res.set('Cross-Origin-Resource-Policy', 'same-site');
+    // Prevent MIME sniffing (belt-and-suspenders alongside helmet)
+    res.set('X-Content-Type-Options', 'nosniff');
+    next();
+  };
+}

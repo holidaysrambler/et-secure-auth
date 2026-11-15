@@ -85,11 +85,15 @@ export function SignInPage() {
       };
 
       if (!passRes.ok) {
-        setError(
-          passData.error === 'invalid_credentials' ? 'Incorrect email or password.'
-          : passData.error === 'session_expired_or_not_found' ? 'Session expired. Please try again.'
-          : passData.error ?? 'Sign-in failed.'
-        );
+        // Map server error codes to safe user-facing messages — never render raw server strings
+        const knownErrors: Record<string, string> = {
+          invalid_credentials: 'Incorrect email or password.',
+          session_expired_or_not_found: 'Session expired. Please try again.',
+          too_many_attempts: 'Too many attempts. Please wait and try again.',
+          interaction_already_completed: 'Session already used. Please start again.',
+          account_suspended: 'This account has been suspended.',
+        };
+        setError(knownErrors[passData.error ?? ''] ?? 'Sign-in failed. Please try again.');
         return;
       }
 

@@ -21,20 +21,24 @@ let deployRunning = false;
 let lastDeploy: { at: string; status: string; log: string; commit?: string } | null = null;
 
 function checkSecret(req: Request, res: Response): boolean {
-  // Check DEPLOY_SECRET env var, or fall back to SMTP_PASS as bootstrap
-  const secret = process.env['DEPLOY_SECRET'] ?? process.env['SMTP_PASS'];
-  if (!secret || secret.length < 16) {
-    res.status(503).json({ error: 'deploy_not_configured', message: 'Set DEPLOY_SECRET env var' });
+  // Check DEPLOY_SECRET env var only — no fallback to other secrets
+  const secret = process.env['DEPLOY_SECRET'];
+  if (!secret || secret.length < 32) {
+    res.status(503).json({ error: 'deploy_not_configured', message: 'Set DEPLOY_SECRET env var (min 32 chars)' });
     return false;
   }
   const provided = req.headers['x-deploy-secret'];
-  if (typeof provided !== 'string') {
+  if (typeof provided !== 'string' || provided.length === 0) {
     res.status(401).json({ error: 'x-deploy-secret header required' });
     return false;
   }
   try {
-    const a = Buffer.from(provided.padEnd(64));
-    const b = Buffer.from(secret.padEnd(64));
+    // Pad both to same length before timing-safe comparison to avoid length leak
+    const maxLen = Math.max(provided.length, secret.length, 64);
+    const a = Buffer.alloc(maxLen);
+    const b = Buffer.alloc(maxLen);
+    a.write(provided);
+    b.write(secret);
     if (!crypto.timingSafeEqual(a, b) || provided !== secret) {
       res.status(401).json({ error: 'invalid_deploy_secret' });
       return false;
@@ -56,8 +60,8 @@ router.post('/trigger', (req: Request, res: Response): void => {
   }
 
   const { ghToken } = req.body as { ghToken?: string };
-  if (!ghToken) {
-    res.status(400).json({ error: 'ghToken is required' });
+  if (!ghToken || !/^[A-Za-z0-9_\-\.]+$/.test(ghToken) || ghToken.length > 200) {
+    res.status(400).json({ error: 'ghToken is required and must be a valid token string' });
     return;
   }
 
@@ -67,12 +71,12 @@ router.post('/trigger', (req: Request, res: Response): void => {
 
   const appRoot = process.env['SECUREAUTH_APP_ROOT'] ?? '/opt/et-secure-auth';
 
-  // Safe: ghToken is from GitHub secrets, not user input
+  // Safe: ghToken validated (alphanumeric+_-.) and passed via env var, never interpolated into script
   const script = `
     set -e
     cd "${appRoot}"
     echo "[deploy] Pulling latest..."
-    git remote set-url origin "https://x-access-token:${ghToken}@github.com/holidaysrambler/et-secure-auth.git"
+    git remote set-url origin "https://x-access-token:${`$_DEPLOY_GH_TOKEN`}@github.com/holidaysrambler/et-secure-auth.git"
     git fetch origin --quiet
     git reset --hard origin/main
     COMMIT=$(git log -1 --oneline)
@@ -111,7 +115,7 @@ router.post('/trigger', (req: Request, res: Response): void => {
     echo "DEPLOY_SUCCESS"
   `;
 
-  exec(script, { shell: '/bin/bash', timeout: 300_000 }, (err, stdout, stderr) => {
+  exec(script, { shell: '/bin/bash', timeout: 300_000, env: { ...process.env, _DEPLOY_GH_TOKEN: ghToken } }, (err, stdout, stderr) => {
     deployRunning = false;
     const log = (stdout + stderr).slice(-5000); // Keep more log
     const commit = log.match(/At: (.+)/)?.[1] ?? 'unknown';

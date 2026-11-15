@@ -43,22 +43,32 @@ export function setServerConfig(config: ServerConfig): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
-/** Check if the auth server is reachable */
+/** Check if the auth server is reachable. Retries once on timeout. */
 export async function checkServerStatus(baseUrl?: string): Promise<ConnectionStatus> {
   const url = baseUrl ?? getServerConfig().baseUrl;
-  try {
-    const res = await fetch(`${url}/health`, {
-      signal: AbortSignal.timeout(3000),
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (res.ok) {
-      const data = await res.json() as { status?: string };
-      return data.status === 'ok' ? 'online' : 'offline';
+  const attempt = async (timeoutMs: number): Promise<ConnectionStatus> => {
+    try {
+      const res = await fetch(`${url}/health`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { 'Accept': 'application/json' },
+        // No credentials — health check is public
+        credentials: 'omit',
+      });
+      if (res.ok) {
+        const data = await res.json() as { status?: string };
+        return data.status === 'ok' ? 'online' : 'offline';
+      }
+      return 'offline';
+    } catch {
+      return 'offline';
     }
-    return 'offline';
-  } catch {
-    return 'offline';
-  }
+  };
+  // First attempt: 5s (more forgiving on mobile / VPN)
+  const first = await attempt(5000);
+  if (first === 'online') return 'online';
+  // Retry once after 1s — catches transient blips
+  await new Promise(r => setTimeout(r, 1000));
+  return attempt(5000);
 }
 
 /** Get the API base URL for fetch calls */

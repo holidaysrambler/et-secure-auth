@@ -44,7 +44,7 @@ import { ismsRouter } from './routes/ismsConnector.js';
 import { attachWebSocketServer } from './ws/server.js';
 import {
   burstLimiter, strictAuthLimiter, bruteForceProtection,
-  detectSuspiciousRequest,
+  detectSuspiciousRequest, requestId, additionalSecurityHeaders,
 } from './middleware/security.js';
 
 const app = express();
@@ -55,11 +55,17 @@ if (process.env['TRUST_PROXY_HEADER'] === '1') {
   app.set('trust proxy', 1);
 }
 
-// ── Global security middleware (DDoS + suspicious request detection) ──
+// ── Global security middleware (DDoS + request ID) ───────────
 app.use(burstLimiter());
-app.use(detectSuspiciousRequest());
+app.use(requestId());
+app.use(additionalSecurityHeaders());
 
 // ── Security Headers ──────────────────────────────────────────
+// Build allowed connect origins — includes the VPS IP so the app can call
+// its own API when served from that origin, plus any configured extra origins.
+const cspConnectSrc = ["'self'", 'http://100.124.118.90:3001', 'ws://100.124.118.90:3001',
+  ...(process.env['CORS_ALLOWED_ORIGINS'] ?? '').split(',').map(o => o.trim()).filter(Boolean)];
+
 app.use(
   helmet({
     contentSecurityPolicy: {
@@ -68,12 +74,17 @@ app.use(
         scriptSrc:   ["'self'"],
         styleSrc:    ["'self'", "'unsafe-inline'"],
         imgSrc:      ["'self'", 'data:', 'blob:'],
-        connectSrc:  ["'self'"],
+        connectSrc:  cspConnectSrc,
         frameSrc:    ["'none'"],
         objectSrc:   ["'none'"],
+        formAction:  ["'self'"],
+        baseUri:     ["'self'"],
         upgradeInsecureRequests: process.env['NODE_ENV'] === 'production' ? [] : null,
       },
     },
+    // Disable helmet's COOP/CORP — we set them ourselves in additionalSecurityHeaders
+    crossOriginOpenerPolicy: false,
+    crossOriginResourcePolicy: false,
     hsts: process.env['NODE_ENV'] === 'production'
       ? { maxAge: 63_072_000, includeSubDomains: true, preload: true }
       : false,
@@ -111,6 +122,9 @@ app.use(
 
 // ── Body Parser ───────────────────────────────────────────────
 app.use(json({ limit: '1mb' }));
+
+// Suspicious request detection runs AFTER body parser so req.body is populated
+app.use(detectSuspiciousRequest());
 
 // ── Global Rate Limit ─────────────────────────────────────────
 app.use(

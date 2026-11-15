@@ -23,6 +23,7 @@ import { generateId } from '../utils/id.js';
 import { hashPassword, verifyPassword, validatePassword } from '../utils/password.js';
 import { writeLog } from './auditLog.js';
 import { issueDeviceApproval, isDeviceTrusted } from '../mfa/deviceApproval.js';
+import { recordFailedAttempt, clearFailedAttempts, isLocked } from '../middleware/security.js';
 
 const router = Router();
 
@@ -112,6 +113,13 @@ router.post('/password', async (req: Request, res: Response) => {
   }
   const { interactionUid, identifier, password } = result.data;
 
+  // Check IP-level brute force lockout before hitting DB
+  const ip = clientIp(req);
+  if (isLocked(ip)) {
+    res.status(429).json({ error: 'too_many_attempts', error_description: 'IP temporarily locked' });
+    return;
+  }
+
   const session = await getSession(interactionUid);
   if (!session || new Date(session.expires_at) < new Date()) {
     res.status(410).json({ error: 'session_expired_or_not_found' });
@@ -141,6 +149,7 @@ router.post('/password', async (req: Request, res: Response) => {
   if (!user || !user.password_encrypted) {
     // Constant-time-ish delay to prevent user enumeration
     await new Promise((r) => setTimeout(r, 300));
+    recordFailedAttempt(ip);
     await writeLog({
       key: 'Interaction.SignIn.Failed',
       payload: { identifier, reason: 'user_not_found' },
@@ -154,6 +163,7 @@ router.post('/password', async (req: Request, res: Response) => {
 
   const passwordValid = await verifyPassword(user.password_encrypted, password);
   if (!passwordValid) {
+    recordFailedAttempt(ip);
     await writeLog({
       key: 'Interaction.SignIn.Failed',
       payload: { userId: user.id, reason: 'wrong_password' },
@@ -200,7 +210,8 @@ router.post('/password', async (req: Request, res: Response) => {
     }
   }
 
-  // Password verified — update session
+  // Password verified — clear brute force counter and update session
+  clearFailedAttempts(ip);
   await query(
     `UPDATE sign_in_sessions
      SET user_id = $1,
