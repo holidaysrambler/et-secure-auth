@@ -29,7 +29,7 @@ export function OrganizationsPage() {
   };
 
   const mfaBadge = (policy: string, required: boolean): React.ReactNode => {
-    const color = required ? '#d93025' : policy === 'mandatory' ? '#f59f00' : '#1e8e3e';
+    const color = required ? 'var(--error)' : policy === 'mandatory' ? 'var(--warning)' : 'var(--success)';
     const label = required ? 'MFA Required' : policy.charAt(0).toUpperCase() + policy.slice(1);
     return <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: `${color}22`, color }}>{label}</span>;
   };
@@ -45,7 +45,7 @@ export function OrganizationsPage() {
         <div style={modal}>
           <div style={modalBox}>
             <h2 style={{ fontWeight: 700, marginBottom: 16 }}>Create organization</h2>
-            {error && <div style={{ color: '#d93025', marginBottom: 12, fontSize: 13 }}>{error}</div>}
+            {error && <div style={{ color: 'var(--error)', marginBottom: 12, fontSize: 13 }}>{error}</div>}
             <label style={lbl}>Name</label>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={inp} placeholder="Acme Corp" />
             <label style={lbl}>Description</label>
@@ -72,20 +72,20 @@ export function OrganizationsPage() {
                 <div style={{ fontWeight: 700, fontSize: 15 }}>{o.name}</div>
                 {mfaBadge(o.mfa_policy, o.require_mfa)}
               </div>
-              <div style={{ fontSize: 12, color: '#6e6e73', marginTop: 4 }}>{o.description ?? 'No description'}</div>
-              <div style={{ marginTop: 12, fontSize: 13, color: '#6e6e73' }}>👥 {o.member_count} members</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{o.description ?? 'No description'}</div>
+              <div style={{ marginTop: 12, fontSize: 13, color: 'var(--muted)' }}>👥 {o.member_count} members</div>
             </div>
           ))}
-          {!orgs.length && <p style={{ color: '#6e6e73' }}>No organizations yet.</p>}
+          {!orgs.length && <p style={{ color: 'var(--muted)' }}>No organizations yet.</p>}
         </div>
       )}
     </div>
   );
 }
 
-const primaryBtn: React.CSSProperties = { padding: '8px 16px', background: '#6139F5', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer' };
-const secondBtn: React.CSSProperties  = { padding: '8px 16px', background: 'transparent', color: '#6139F5', border: '1.5px solid #6139F5', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer' };
+const primaryBtn: React.CSSProperties = { padding: '8px 16px', background: 'var(--brand)', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer' };
+const secondBtn: React.CSSProperties  = { padding: '8px 16px', background: 'transparent', color: 'var(--brand)', border: '1.5px solid var(--brand)', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer' };
 const modal: React.CSSProperties     = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999 };
 const modalBox: React.CSSProperties  = { background: '#fff', borderRadius: 12, padding: 32, width: 420, maxWidth: '90vw' };
-const lbl: React.CSSProperties       = { display: 'block', fontSize: 13, fontWeight: 500, color: '#6e6e73', marginBottom: 6, marginTop: 12 };
-const inp: React.CSSProperties       = { width: '100%', padding: '10px 12px', border: '1.5px solid #d2d2d7', borderRadius: 8, fontSize: 14 };
+const lbl: React.CSSProperties       = { display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginBottom: 6, marginTop: 12 };
+const inp: React.CSSProperties       = { width: '100%', padding: '10px 12px', border: '1.5px solid var(--border)', borderRadius: 8, fontSize: 14 };

@@ -54,7 +54,7 @@ export function RolesPage() {
         <div style={modal}>
           <div style={modalBox}>
             <h2 style={{ marginBottom: 16, fontWeight: 700 }}>Create role</h2>
-            {error && <div style={{ color: '#d93025', marginBottom: 12, fontSize: 13 }}>{error}</div>}
+            {error && <div style={{ color: 'var(--error)', marginBottom: 12, fontSize: 13 }}>{error}</div>}
             <label style={lbl}>Name</label>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={inp} placeholder="e.g. editor" />
             <label style={lbl}>Description</label>
@@ -79,13 +79,13 @@ export function RolesPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 15 }}>{r.name}</div>
-                  <div style={{ fontSize: 12, color: '#6e6e73', marginTop: 4 }}>{r.description ?? 'No description'}</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{r.description ?? 'No description'}</div>
                 </div>
                 {r.is_default && (
-                  <span style={{ fontSize: 11, background: '#e8f0fe', color: '#1967d2', padding: '2px 8px', borderRadius: 20 }}>Default</span>
+                  <span style={{ fontSize: 11, background: 'var(--info-bg)', color: 'var(--info)', padding: '2px 8px', borderRadius: 20 }}>Default</span>
                 )}
               </div>
-              <div style={{ marginTop: 16, display: 'flex', gap: 8, fontSize: 12, color: '#6e6e73' }}>
+              <div style={{ marginTop: 16, display: 'flex', gap: 8, fontSize: 12, color: 'var(--muted)' }}>
                 <span>👤 {r.type}</span>
                 <span>·</span>
                 <span>{r.user_count} users</span>
@@ -102,12 +102,12 @@ export function RolesPage() {
 }
 
 const primaryBtn: React.CSSProperties = {
-  padding: '8px 16px', background: '#6139F5', color: '#fff',
+  padding: '8px 16px', background: 'var(--brand)', color: '#fff',
   border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer',
 };
 const secondBtn: React.CSSProperties = {
-  padding: '8px 16px', background: 'transparent', color: '#6139F5',
-  border: '1.5px solid #6139F5', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer',
+  padding: '8px 16px', background: 'transparent', color: 'var(--brand)',
+  border: '1.5px solid var(--brand)', borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: 'pointer',
 };
 const card: React.CSSProperties = {
   background: '#fff', borderRadius: 12, padding: '20px',
@@ -120,5 +120,5 @@ const modal: React.CSSProperties = {
 const modalBox: React.CSSProperties = {
   background: '#fff', borderRadius: 12, padding: 32, width: 400, maxWidth: '90vw',
 };
-const lbl: React.CSSProperties = { display: 'block', fontSize: 13, fontWeight: 500, color: '#6e6e73', marginBottom: 6, marginTop: 12 };
-const inp: React.CSSProperties = { width: '100%', padding: '10px 12px', border: '1.5px solid #d2d2d7', borderRadius: 8, fontSize: 14 };
+const lbl: React.CSSProperties = { display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginBottom: 6, marginTop: 12 };
+const inp: React.CSSProperties = { width: '100%', padding: '10px 12px', border: '1.5px solid var(--border)', borderRadius: 8, fontSize: 14 };

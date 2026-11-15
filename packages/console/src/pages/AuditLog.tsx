@@ -78,7 +78,7 @@ export function AuditLogPage() {
   return (
     <div style={{ padding: 32 }}>
       <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>Audit Logs</h1>
-      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 24 }}>
+      <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 24 }}>
         All authentication, MFA, biometric, USB, offline admin, and OTP events
       </p>
 
@@ -129,19 +129,19 @@ export function AuditLogPage() {
         ].map(s => (
           <div key={s.label} style={{ background: '#fff', borderRadius: 10, padding: '10px 16px', boxShadow: '0 1px 6px rgba(0,0,0,.06)', minWidth: 90 }}>
             <div style={{ fontSize: 20, fontWeight: 700 }}>{s.value}</div>
-            <div style={{ fontSize: 11, color: '#6e6e73', marginTop: 2 }}>{s.label}</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{s.label}</div>
           </div>
         ))}
       </div>
 
-      {loading ? <p style={{ color: '#6e6e73' }}>Loading…</p> : (
+      {loading ? <p style={{ color: 'var(--muted)' }}>Loading…</p> : (
         <>
           <div style={{ background: '#fff', borderRadius: 12, boxShadow: '0 2px 12px rgba(0,0,0,.06)', overflow: 'hidden' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
-                <tr style={{ background: '#f5f5f7', borderBottom: '1px solid #e5e5ea' }}>
+                <tr style={{ background: 'var(--bg)', borderBottom: '1px solid var(--border-2)' }}>
                   {['', 'Timestamp', 'Event', 'Method', 'Result', 'User', 'IP'].map(h => (
-                    <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontWeight: 600, color: '#6e6e73', whiteSpace: 'nowrap' }}>{h}</th>
+                    <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -151,11 +151,11 @@ export function AuditLogPage() {
                   return (
                     <React.Fragment key={l.id}>
                       <tr
-                        style={{ borderBottom: '1px solid #f0f0f0', cursor: 'pointer', background: expanded === l.id ? '#fafafa' : undefined }}
+                        style={{ borderBottom: '1px solid var(--surface-2)', cursor: 'pointer', background: expanded === l.id ? 'var(--surface-2)' : undefined }}
                         onClick={() => setExpanded(expanded === l.id ? null : l.id)}
                       >
                         <td style={{ padding: '10px 14px', fontSize: 16 }}>{eventIcon(l.key)}</td>
-                        <td style={{ padding: '10px 14px', color: '#6e6e73', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 14px', color: 'var(--muted)', whiteSpace: 'nowrap' }}>
                           {new Date(l.created_at).toLocaleString()}
                         </td>
                         <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 500, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -169,19 +169,19 @@ export function AuditLogPage() {
                           )}
                         </td>
                         <td style={{ padding: '10px 14px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: l.result === 'Success' ? '#e6f4ea' : '#fce8e6', color: l.result === 'Success' ? '#1e8e3e' : '#d93025' }}>
+                          <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: l.result === 'Success' ? 'var(--success-bg)' : 'var(--error-bg)', color: l.result === 'Success' ? 'var(--success)' : 'var(--error)' }}>
                             {l.result}
                           </span>
                         </td>
-                        <td style={{ padding: '10px 14px', color: '#6e6e73', fontFamily: 'monospace', fontSize: 11 }}>
+                        <td style={{ padding: '10px 14px', color: 'var(--muted)', fontFamily: 'monospace', fontSize: 11 }}>
                           {l.user_id ? l.user_id.slice(0, 10) + '…' : '—'}
                         </td>
-                        <td style={{ padding: '10px 14px', color: '#6e6e73' }}>{l.ip ?? '—'}</td>
+                        <td style={{ padding: '10px 14px', color: 'var(--muted)' }}>{l.ip ?? '—'}</td>
                       </tr>
                       {expanded === l.id && l.payload && (
-                        <tr style={{ background: '#fafafa' }}>
+                        <tr style={{ background: 'var(--surface-2)' }}>
                           <td colSpan={7} style={{ padding: '0 14px 14px 42px' }}>
-                            <pre style={{ margin: 0, fontSize: 11, color: '#374151', background: '#f0f0f5', borderRadius: 8, padding: '10px 14px', overflow: 'auto', maxHeight: 200 }}>
+                            <pre style={{ margin: 0, fontSize: 11, color: 'var(--text-2)', background: 'var(--surface-2)', borderRadius: 8, padding: '10px 14px', overflow: 'auto', maxHeight: 200 }}>
                               {JSON.stringify(l.payload, null, 2)}
                             </pre>
                           </td>
@@ -191,13 +191,13 @@ export function AuditLogPage() {
                   );
                 })}
                 {!logs.length && (
-                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: '#6e6e73' }}>No logs found</td></tr>
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>No logs found</td></tr>
                 )}
               </tbody>
             </table>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16, fontSize: 13, color: '#6e6e73' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16, fontSize: 13, color: 'var(--muted)' }}>
             <span>{total} total events · page {page}</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} style={pgBtn}>← Prev</button>
@@ -225,18 +225,18 @@ function detectMethod(key: string): string {
 
 function methodColor(method: string): { bg: string; text: string } {
   const map: Record<string, { bg: string; text: string }> = {
-    'Biometric':  { bg: '#e8f0fe', text: '#1a73e8' },
-    'WebAuthn':   { bg: '#fce8e6', text: '#d93025' },
-    'USB Token':  { bg: '#fef7e0', text: '#ea8600' },
-    'TOTP':       { bg: '#e6f4ea', text: '#1e8e3e' },
-    'Email OTP':  { bg: '#f3e8fd', text: '#9334e6' },
-    'SMS OTP':    { bg: '#fce8e6', text: '#d93025' },
-    'Backup Code':{ bg: '#f5f5f7', text: '#6e6e73' },
-    'Offline':    { bg: '#1c1c1e', text: '#ffffff' },
-    'Password':   { bg: '#e8f0fe', text: '#1a73e8' },
+    'Biometric':  { bg: 'var(--info-bg)', text: 'var(--info)' },
+    'WebAuthn':   { bg: 'var(--error-bg)', text: 'var(--error)' },
+    'USB Token':  { bg: 'var(--warning-bg)', text: 'var(--warning)' },
+    'TOTP':       { bg: 'var(--success-bg)', text: 'var(--success)' },
+    'Email OTP':  { bg: 'var(--brand-light)', text: 'var(--brand)' },
+    'SMS OTP':    { bg: 'var(--error-bg)', text: 'var(--error)' },
+    'Backup Code':{ bg: 'var(--bg)', text: 'var(--muted)' },
+    'Offline':    { bg: 'var(--surface)', text: 'var(--surface)' },
+    'Password':   { bg: 'var(--info-bg)', text: 'var(--info)' },
   };
-  return map[method] ?? { bg: '#f5f5f7', text: '#6e6e73' };
+  return map[method] ?? { bg: 'var(--bg)', text: 'var(--muted)' };
 }
 
-const inp: React.CSSProperties   = { flex: 1, padding: '10px 14px', border: '1.5px solid #d2d2d7', borderRadius: 8, fontSize: 14 };
-const pgBtn: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: '1px solid #d2d2d7', background: '#fff', cursor: 'pointer', fontSize: 12 };
+const inp: React.CSSProperties   = { flex: 1, padding: '10px 14px', border: '1.5px solid var(--border)', borderRadius: 8, fontSize: 14 };
+const pgBtn: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: '#fff', cursor: 'pointer', fontSize: 12 };

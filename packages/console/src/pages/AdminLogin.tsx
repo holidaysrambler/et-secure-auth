@@ -147,7 +147,7 @@ export function AdminLoginPage() {
       <div style={card}>
         <div style={mark}>SA</div>
         <h1 style={{ margin: '18px 0 4px', fontSize: 24, fontWeight: 700 }}>Admin access</h1>
-        <p style={{ color: '#6e6e73', marginTop: 0, fontSize: 13 }}>
+        <p style={{ color: 'var(--muted)', marginTop: 0, fontSize: 13 }}>
           {needsOtp
             ? 'Verify this device with the code sent to your email.'
             : isOffline
@@ -214,7 +214,7 @@ export function AdminLoginPage() {
           {isOffline && !needsOtp && (
             <button
               type="button" disabled={busy}
-              style={{ ...btn, marginTop: 8, background: '#1c1c1e' }}
+              style={{ ...btn, marginTop: 8, background: 'var(--surface)' }}
               onClick={() => { setIsOffline(false); setError(''); }}
             >
               Retry online connection
@@ -264,7 +264,7 @@ const btn: React.CSSProperties = {
   fontWeight: 700, fontSize: 15, cursor: 'pointer',
   boxShadow: '7px 7px 16px var(--neu-shadow-dark), -7px -7px 16px var(--neu-shadow-light)',
 };
-const errorBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: '#fce8e6', color: '#b3261e', fontSize: 13, marginBottom: 12 };
-const infoBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: '#eef0ff', color: '#40318f', fontSize: 13, marginBottom: 12 };
-const devBox: React.CSSProperties   = { padding: 10, borderRadius: 8, background: '#fff3cd', color: '#7a5b00', fontSize: 13, marginBottom: 12 };
-const warnBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: '#fff8e6', color: '#7a5000', fontSize: 13, marginBottom: 12, border: '1px solid #ffe0a0' };
+const errorBox: React.CSSProperties = { padding: 10, borderRadius: 8, background: 'var(--error-bg)', color: '#b3261e', fontSize: 13, marginBottom: 12 };
+const infoBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: 'var(--brand-light)', color: 'var(--brand-dark)', fontSize: 13, marginBottom: 12 };
+const devBox: React.CSSProperties   = { padding: 10, borderRadius: 8, background: 'var(--warning-bg)', color: 'var(--warning)', fontSize: 13, marginBottom: 12 };
+const warnBox: React.CSSProperties  = { padding: 10, borderRadius: 8, background: 'var(--warning-bg)', color: 'var(--warning)', fontSize: 13, marginBottom: 12, border: '1px solid var(--border)' };

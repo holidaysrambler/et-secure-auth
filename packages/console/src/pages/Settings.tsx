@@ -15,16 +15,16 @@ export function SettingsPage() {
   return (
     <div style={{ padding: 32, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
       <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 4 }}>Settings</h1>
-      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 24 }}>Configure SMTP, MFA policy, HOTP provisioning, and verify the audit ledger</p>
+      <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 24 }}>Configure SMTP, MFA policy, HOTP provisioning, and verify the audit ledger</p>
 
-      <div style={{ display: 'flex', gap: 4, background: '#f5f5f7', borderRadius: 8, padding: 3, marginBottom: 24, width: 'fit-content', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 4, background: 'var(--bg)', borderRadius: 8, padding: 3, marginBottom: 24, width: 'fit-content', flexWrap: 'wrap' }}>
         {([
           ['base-url', '🌐 Base URL'], ['smtp', '📧 SMTP'], ['mfa', '🔐 MFA Policy'],
           ['hotp', '🔑 HOTP'], ['admin-signup', '👤 New Admin'], ['ledger', '⛓ Ledger'],
         ] as [Tab, string][]).map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)}
             style={{ padding: '8px 18px', borderRadius: 6, border: 0, cursor: 'pointer', fontSize: 13, fontWeight: 600,
-              background: tab === t ? '#fff' : 'transparent', color: tab === t ? '#1c1c1e' : '#6e6e73',
+              background: tab === t ? '#fff' : 'transparent', color: tab === t ? 'var(--surface)' : 'var(--muted)',
               boxShadow: tab === t ? '0 1px 3px rgba(0,0,0,.1)' : 'none' }}>
             {label}
           </button>
@@ -99,7 +99,7 @@ function SmtpSettings() {
       <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
         <Btn onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save SMTP'}</Btn>
       </div>
-      <div style={{ borderTop: '1px solid #e5e5ea', marginTop: 24, paddingTop: 20 }}>
+      <div style={{ borderTop: '1px solid var(--border-2)', marginTop: 24, paddingTop: 20 }}>
         <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Test Email</h3>
         <div style={{ display: 'flex', gap: 8 }}>
           <Input label="Send test to" value={testEmail} onChange={setTestEmail} placeholder="you@example.com" />
@@ -156,9 +156,9 @@ function MfaPolicy() {
             <button key={f} onClick={() => toggle(f)}
               style={{
                 padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                border: factors.includes(f) ? '2px solid #6139F5' : '2px solid #d2d2d7',
+                border: factors.includes(f) ? '2px solid var(--brand)' : '2px solid var(--border)',
                 background: factors.includes(f) ? '#f5f3ff' : '#fff',
-                color: factors.includes(f) ? '#6139F5' : '#6e6e73',
+                color: factors.includes(f) ? 'var(--brand)' : 'var(--muted)',
               }}>
               {factorIcon(f)} {f}
             </button>
@@ -196,7 +196,7 @@ function HotpProvision() {
   return (
     <Card title="HOTP Provisioning">
       <Msg msg={msg} />
-      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 16 }}>
+      <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
         Generate an HOTP (counter-based) authenticator secret and QR code for a user.
         The user scans this with Google Authenticator or any HOTP-compatible app.
       </p>
@@ -208,8 +208,8 @@ function HotpProvision() {
       {result?.qrCode && (
         <div style={{ marginTop: 24, textAlign: 'center' }}>
           <img src={result.qrCode} alt="HOTP QR Code" style={{ width: 200, borderRadius: 8 }} />
-          <div style={{ marginTop: 12, fontSize: 12, color: '#6e6e73' }}>Scan with Google Authenticator (HOTP mode)</div>
-          <div style={{ marginTop: 8, fontFamily: 'monospace', fontSize: 12, background: '#f5f5f7', padding: 8, borderRadius: 6, wordBreak: 'break-all' }}>
+          <div style={{ marginTop: 12, fontSize: 12, color: 'var(--muted)' }}>Scan with Google Authenticator (HOTP mode)</div>
+          <div style={{ marginTop: 8, fontFamily: 'monospace', fontSize: 12, background: 'var(--bg)', padding: 8, borderRadius: 6, wordBreak: 'break-all' }}>
             Secret: {result.secret}
           </div>
         </div>
@@ -248,12 +248,12 @@ function LedgerPanel() {
           <Btn onClick={runVerify} disabled={busy}>{busy ? 'Verifying…' : 'Verify Chain Integrity'}</Btn>
         </div>
         {verify && (
-          <div style={{ padding: 16, borderRadius: 8, background: verify.valid ? '#e6f4ea' : '#fce8e6', marginBottom: 20 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: verify.valid ? '#1e8e3e' : '#d93025' }}>
+          <div style={{ padding: 16, borderRadius: 8, background: verify.valid ? 'var(--success-bg)' : 'var(--error-bg)', marginBottom: 20 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: verify.valid ? 'var(--success)' : 'var(--error)' }}>
               {verify.valid ? '✅ Chain intact' : '❌ Chain broken'}
             </div>
-            <div style={{ fontSize: 13, color: '#6e6e73', marginTop: 4 }}>{verify.message}</div>
-            {verify.brokenAt && <div style={{ fontSize: 13, color: '#d93025', marginTop: 4 }}>Broken at entry #{verify.brokenAt}</div>}
+            <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>{verify.message}</div>
+            {verify.brokenAt && <div style={{ fontSize: 13, color: 'var(--error)', marginTop: 4 }}>Broken at entry #{verify.brokenAt}</div>}
           </div>
         )}
       </Card>
@@ -261,24 +261,24 @@ function LedgerPanel() {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
             <thead>
-              <tr style={{ background: '#f5f5f7' }}>
+              <tr style={{ background: 'var(--bg)' }}>
                 {['#', 'Event', 'Hash (first 16)', 'Prev (first 16)', 'Time', 'User'].map(h => (
-                  <th key={h} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 600, color: '#6e6e73' }}>{h}</th>
+                  <th key={h} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 600, color: 'var(--muted)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {entries.map(e => (
-                <tr key={e.seq} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                <tr key={e.seq} style={{ borderBottom: '1px solid var(--surface-2)' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 600 }}>{e.seq}</td>
                   <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>{e.event_key}</td>
-                  <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#6e6e73' }}>{e.entry_hash.slice(0, 16)}…</td>
-                  <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#6e6e73' }}>{e.prev_hash.slice(0, 16)}…</td>
-                  <td style={{ padding: '8px 12px', color: '#6e6e73', whiteSpace: 'nowrap' }}>{new Date(e.created_at).toLocaleString()}</td>
-                  <td style={{ padding: '8px 12px', color: '#6e6e73', fontFamily: 'monospace' }}>{e.user_id ? e.user_id.slice(0, 8) + '…' : '—'}</td>
+                  <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: 'var(--muted)' }}>{e.entry_hash.slice(0, 16)}…</td>
+                  <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: 'var(--muted)' }}>{e.prev_hash.slice(0, 16)}…</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--muted)', whiteSpace: 'nowrap' }}>{new Date(e.created_at).toLocaleString()}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--muted)', fontFamily: 'monospace' }}>{e.user_id ? e.user_id.slice(0, 8) + '…' : '—'}</td>
                 </tr>
               ))}
-              {!entries.length && <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#6e6e73' }}>No entries yet</td></tr>}
+              {!entries.length && <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: 'var(--muted)' }}>No entries yet</td></tr>}
             </tbody>
           </table>
         </div>
@@ -312,7 +312,7 @@ function BaseUrlSettings() {
   return (
     <Card title="App Base URL & CORS">
       <Msg msg={msg} />
-      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 16 }}>
+      <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
         The base URL is used as the OIDC issuer, WebAuthn RP origin, and in email links.
         Update this when deploying to a new domain or VPS IP.
       </p>
@@ -358,7 +358,7 @@ function AdminSignup() {
   return (
     <Card title="Create New Admin User">
       <Msg msg={msg} />
-      <p style={{ fontSize: 13, color: '#6e6e73', marginBottom: 16 }}>
+      <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
         Create a new admin or superadmin account. Only existing admins can create new admin accounts.
       </p>
       <div style={fieldGrid}>
@@ -370,7 +370,7 @@ function AdminSignup() {
         <Input label="Confirm Password" type="password" value={confirm} onChange={setConfirm} placeholder="Repeat" />
       </div>
       <div style={{ marginBottom: 16 }}>
-        <label style={{ fontSize: 12, fontWeight: 600, color: '#3c3c43', marginBottom: 6, display: 'block' }}>Role</label>
+        <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6, display: 'block' }}>Role</label>
         <select value={role} onChange={e => setRole(e.target.value)} style={selectStyle}>
           <option value="admin">Admin — manage users, roles, apps, settings</option>
           <option value="superadmin">Superadmin — full access including creating other admins</option>
@@ -390,18 +390,18 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 function Msg({ msg }: { msg: string }) {
   if (!msg) return null;
-  return <div style={{ padding: '10px 14px', borderRadius: 8, background: msg.includes('✅') ? '#e6f4ea' : '#fce8e6', color: msg.includes('✅') ? '#1e8e3e' : '#d93025', fontSize: 13, marginBottom: 16 }}>{msg}</div>;
+  return <div style={{ padding: '10px 14px', borderRadius: 8, background: msg.includes('✅') ? 'var(--success-bg)' : 'var(--error-bg)', color: msg.includes('✅') ? 'var(--success)' : 'var(--error)', fontSize: 13, marginBottom: 16 }}>{msg}</div>;
 }
 function Input({ label, value, onChange, type, placeholder }: { label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string }) {
-  return <div><label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#3c3c43', marginBottom: 6 }}>{label}</label><input type={type ?? 'text'} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} style={inputStyle} /></div>;
+  return <div><label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6 }}>{label}</label><input type={type ?? 'text'} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} style={inputStyle} /></div>;
 }
 function Btn({ children, onClick, disabled, style }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; style?: React.CSSProperties }) {
-  return <button onClick={onClick} disabled={disabled} style={{ padding: '10px 20px', borderRadius: 8, border: 0, background: '#6139F5', color: '#fff', fontWeight: 600, fontSize: 14, cursor: disabled ? 'wait' : 'pointer', ...style }}>{children}</button>;
+  return <button onClick={onClick} disabled={disabled} style={{ padding: '10px 20px', borderRadius: 8, border: 0, background: 'var(--brand)', color: '#fff', fontWeight: 600, fontSize: 14, cursor: disabled ? 'wait' : 'pointer', ...style }}>{children}</button>;
 }
 function factorIcon(f: string) {
   const map: Record<string, string> = { Totp: '🔐', WebAuthn: '🔑', UsbToken: '🗝', Biometric: '👆', EmailOtp: '📧', SmsOtp: '📱', Hotp: '🔑', BackupCode: '🗝' };
   return map[f] ?? '📋';
 }
 const fieldGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 };
-const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1.5px solid #d2d2d7', borderRadius: 8, fontSize: 14, outline: 'none' };
+const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1.5px solid var(--border)', borderRadius: 8, fontSize: 14, outline: 'none' };
 const selectStyle: React.CSSProperties = { ...inputStyle, background: '#fff' };

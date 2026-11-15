@@ -51,7 +51,7 @@ export function UsersPage() {
         <input
           value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           placeholder="Search by name, email, username…"
-          style={{ flex: 1, padding: '10px 14px', border: '1.5px solid #d2d2d7', borderRadius: 8, fontSize: 14 }}
+          style={{ flex: 1, padding: '10px 14px', border: '1.5px solid var(--border)', borderRadius: 8, fontSize: 14 }}
         />
       </div>
 
@@ -60,46 +60,46 @@ export function UsersPage() {
           <div style={{ background: '#fff', borderRadius: 12, boxShadow: '0 2px 12px rgba(0,0,0,.06)', overflow: 'hidden' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
-                <tr style={{ background: '#f5f5f7', borderBottom: '1px solid #e5e5ea' }}>
+                <tr style={{ background: 'var(--bg)', borderBottom: '1px solid var(--border-2)' }}>
                   {['Name', 'Email', 'Username', 'Status', 'Last Sign-in', 'Actions'].map((h) => (
-                    <th key={h} style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600, color: '#6e6e73' }}>{h}</th>
+                    <th key={h} style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600, color: 'var(--muted)' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {users.map((u) => (
-                  <tr key={u.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                  <tr key={u.id} style={{ borderBottom: '1px solid var(--surface-2)' }}>
                     <td style={{ padding: '12px 16px' }}>{u.name ?? '—'}</td>
-                    <td style={{ padding: '12px 16px', color: '#3c3c43' }}>{u.primary_email ?? '—'}</td>
+                    <td style={{ padding: '12px 16px', color: 'var(--text-2)' }}>{u.primary_email ?? '—'}</td>
                     <td style={{ padding: '12px 16px' }}>{u.username ?? '—'}</td>
                     <td style={{ padding: '12px 16px' }}>
                       <span style={{
                         padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600,
-                        background: u.is_suspended ? '#fce8e6' : '#e6f4ea',
-                        color: u.is_suspended ? '#d93025' : '#1e8e3e',
+                        background: u.is_suspended ? 'var(--error-bg)' : 'var(--success-bg)',
+                        color: u.is_suspended ? 'var(--error)' : 'var(--success)',
                       }}>
                         {u.is_suspended ? 'Suspended' : u.status}
                       </span>
                     </td>
-                    <td style={{ padding: '12px 16px', color: '#6e6e73' }}>
+                    <td style={{ padding: '12px 16px', color: 'var(--muted)' }}>
                       {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleDateString() : 'Never'}
                     </td>
                     <td style={{ padding: '12px 16px' }}>
-                      <button onClick={() => toggleSuspend(u)} style={btnStyle(u.is_suspended ? '#1e8e3e' : '#f59f00')}>
+                      <button onClick={() => toggleSuspend(u)} style={btnStyle(u.is_suspended ? 'var(--success)' : 'var(--warning)')}>
                         {u.is_suspended ? 'Unsuspend' : 'Suspend'}
                       </button>
                       {' '}
-                      <button onClick={() => deleteUser(u.id)} style={btnStyle('#d93025')}>Delete</button>
+                      <button onClick={() => deleteUser(u.id)} style={btnStyle('var(--error)')}>Delete</button>
                     </td>
                   </tr>
                 ))}
                 {!users.length && (
-                  <tr><td colSpan={6} style={{ padding: 32, textAlign: 'center', color: '#6e6e73' }}>No users found</td></tr>
+                  <tr><td colSpan={6} style={{ padding: 32, textAlign: 'center', color: 'var(--muted)' }}>No users found</td></tr>
                 )}
               </tbody>
             </table>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16, fontSize: 13, color: '#6e6e73' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16, fontSize: 13, color: 'var(--muted)' }}>
             <span>{total} total users</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} style={pgBtn}>← Prev</button>
@@ -118,6 +118,6 @@ const btnStyle = (color: string): React.CSSProperties => ({
   color, background: 'transparent', cursor: 'pointer', fontSize: 12, fontWeight: 500,
 });
 const pgBtn: React.CSSProperties = {
-  padding: '4px 10px', borderRadius: 6, border: '1px solid #d2d2d7',
+  padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)',
   background: '#fff', cursor: 'pointer', fontSize: 12,
 };

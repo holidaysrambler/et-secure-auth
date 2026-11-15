@@ -29,21 +29,21 @@ export function DashboardPage() {
   }, []);
 
   const tiles = [
-    { label: 'Total Users',      value: stats.users,         icon: 'US', color: '#6139F5' },
-    { label: 'Applications',     value: stats.applications,  icon: 'AP', color: '#0071e3' },
-    { label: 'Organizations',    value: stats.organizations, icon: 'OR', color: '#1e8e3e' },
-    { label: 'Roles',            value: stats.roles,         icon: 'RL', color: '#f59f00' },
+    { label: 'Total Users',      value: stats.users,         icon: 'US', color: 'var(--brand)' },
+    { label: 'Applications',     value: stats.applications,  icon: 'AP', color: 'var(--info)' },
+    { label: 'Organizations',    value: stats.organizations, icon: 'OR', color: 'var(--success)' },
+    { label: 'Roles',            value: stats.roles,         icon: 'RL', color: 'var(--warning)' },
   ];
 
   return (
     <div style={{ padding: 32 }}>
       <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>Dashboard</h1>
-      <p style={{ color: '#6e6e73', marginBottom: 32 }}>Overview of your SecureAuth instance</p>
+      <p style={{ color: 'var(--muted)', marginBottom: 32 }}>Overview of your SecureAuth instance</p>
 
       {loading ? (
-        <p style={{ color: '#6e6e73' }}>Loading…</p>
+        <p style={{ color: 'var(--muted)' }}>Loading…</p>
       ) : error ? (
-        <div role="alert" style={{ padding: 16, background: '#fce8e6', border: '1px solid #f5c6c2', borderRadius: 10, color: '#b3261e' }}>{error}</div>
+        <div role="alert" style={{ padding: 16, background: 'var(--error-bg)', border: '1px solid var(--error)', borderRadius: 10, color: '#b3261e' }}>{error}</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
           {tiles.map(({ label, value, icon, color }) => (
@@ -54,7 +54,7 @@ export function DashboardPage() {
             }}>
               <div aria-hidden="true" style={{ fontSize: 12, letterSpacing: 1, fontWeight: 800, color, marginBottom: 12 }}>{icon}</div>
               <div style={{ fontSize: 32, fontWeight: 700 }}>{value ?? '—'}</div>
-              <div style={{ fontSize: 13, color: '#6e6e73', marginTop: 4 }}>{label}</div>
+              <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>{label}</div>
             </div>
           ))}
         </div>
