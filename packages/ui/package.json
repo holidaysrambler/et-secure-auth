@@ -21,6 +21,6 @@
     "@vitejs/plugin-react": "4.2.1",
     "typescript": "5.4.5",
     "vite": "^6.3.5",
-    "vite-pwa": "^1.0.2"
+    "vite-plugin-pwa": "^2.0.0"
   }
 }
