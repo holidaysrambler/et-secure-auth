@@ -27,6 +27,7 @@ interface DeviceApprovalStatus {
   status: 'pending' | 'approved' | 'denied';
   method: string | null;
   number: number | null;
+  pushChannelSig?: string;
   expiresAt: string;
   createdAt: string;
   decidedAt: string | null;
@@ -45,6 +46,7 @@ export function DeviceApprovalPage() {
   const redirectUri   = params.get('redirect_uri') ?? '/';
 
   const [status, setStatus]   = useState<DeviceApprovalStatus | null>(null);
+  const [channelSig, setChannelSig] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
   const [done, setDone]       = useState(false);
@@ -57,6 +59,8 @@ export function DeviceApprovalPage() {
     });
     if (!res.ok) return null;
     const data = await res.json() as DeviceApprovalStatus;
+    // Capture the HMAC channel signature so we can subscribe to our own /ws channel.
+    if (data.pushChannelSig && !channelSig) setChannelSig(data.pushChannelSig);
     return data;
   };
 
@@ -88,6 +92,52 @@ export function DeviceApprovalPage() {
     return () => { cancelled = true; clearInterval(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [challengeId]);
+
+  // Fast path: subscribe to our own device channel over WebSocket so an admin
+  // decision reaches this device instantly (no 3s poll latency). Polling above
+  // stays as the fallback when the socket can't connect (e.g. offline proxy).
+  useEffect(() => {
+    if (!channelSig || done || !deviceId || !challengeId) return;
+    const config = getServerConfig();
+    const base = config.baseUrl.replace(/^http/, 'ws');
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retry: number | undefined;
+
+    const connect = () => {
+      try {
+        ws = new WebSocket(
+          `${base}/ws?deviceId=${encodeURIComponent(deviceId)}` +
+          `&challengeId=${encodeURIComponent(challengeId)}&sig=${encodeURIComponent(channelSig)}`
+        );
+      } catch { return; }
+      ws.onmessage = (ev) => {
+        try {
+          const frame = JSON.parse(String(ev.data)) as { type?: string; challengeId?: string; status?: string };
+          if (frame.type === 'device_approval_resolved' && frame.challengeId === challengeId) {
+            // Re-poll once to get the authoritative status + redirect state.
+            void (async () => {
+              const s = await poll();
+              if (!s) return;
+              setStatus(s);
+              if (s.status === 'approved') setDone(true);
+              else if (s.status === 'denied') setError('This device was denied by the administrator.');
+            })();
+          }
+        } catch { /* ignore malformed frame */ }
+      };
+      ws.onclose = () => { if (!closed) retry = window.setTimeout(connect, 2000); };
+      ws.onerror = () => { try { ws?.close(); } catch { /* ignore */ } };
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      if (retry) window.clearTimeout(retry);
+      if (ws) { ws.onclose = null; ws.onerror = null; try { ws.close(); } catch { /* ignore */ } }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelSig, done, deviceId, challengeId]);
 
   if (done && status?.status === 'approved') {
     return (

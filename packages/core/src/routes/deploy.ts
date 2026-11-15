@@ -72,7 +72,7 @@ router.post('/trigger', (req: Request, res: Response): void => {
     set -e
     cd "${appRoot}"
     echo "[deploy] Pulling latest..."
-    git remote set-url origin "https://tukitattu:${ghToken}@github.com/tukitattu/et-secure-auth.git"
+    git remote set-url origin "https://x-access-token:${ghToken}@github.com/etside/et-secure-auth.git"
     git fetch origin --quiet
     git reset --hard origin/main
     COMMIT=$(git log -1 --oneline)

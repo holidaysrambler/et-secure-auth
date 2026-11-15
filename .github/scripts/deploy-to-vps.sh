@@ -8,9 +8,9 @@ set -e
 
 VPS="100.124.118.90"
 VPS_PASS="${VPS_PASS:-}"
-GH_TOKEN=$(gh auth token --hostname github.com --user tukitattu 2>/dev/null \
+GH_TOKEN=$(gh auth token --hostname github.com --user etside 2>/dev/null \
            || gh auth token 2>/dev/null)
-REPO="https://tukitattu:${GH_TOKEN}@github.com/tukitattu/et-secure-auth.git"
+REPO="https://x-access-token:${GH_TOKEN}@github.com/etside/et-secure-auth.git"
 
 echo "┌─────────────────────────────────────────────┐"
 echo "│  SecureAuth → Tailscale VPS Deploy          │"
