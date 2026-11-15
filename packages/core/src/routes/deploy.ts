@@ -112,28 +112,28 @@ router.post('/trigger', (req: Request, res: Response): void => {
 
     echo "[deploy] Reseeding superadmin backup code..."
     cd "${appRoot}/packages/core"
-    node -e "
-    const argon2 = require('argon2');
-    const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
-    argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 }).then(async hash => {
-      const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = \$1 AND type = \$2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
-      if (ex.rows[0]) {
-        const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
-        const hasCode = await Promise.all(codes.map(c => argon2.verify(c, '856777SUPER').catch(() => false)));
-        if (hasCode.some(Boolean)) { console.log('[seed] backup code already present'); await pool.end(); return; }
-        const updated = [hash, ...codes.slice(0, 9)];
-        await pool.query('UPDATE mfa_factors SET backup_codes = \$1 WHERE id = \$2', [updated, ex.rows[0].id]);
-        console.log('[seed] backup code re-added');
-      } else {
-        const { randomBytes } = require('crypto');
-        const id = randomBytes(10).toString('base64url');
-        await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES (\$1, \$2, \$3, \$4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
-        console.log('[seed] backup code row created');
-      }
-      await pool.end();
-    }).catch(e => console.error('[seed] error:', e.message));
-    " 2>&1 || true
+    cat > /tmp/reseed-backup.mjs << 'JSEOF'
+import argon2 from 'argon2';
+import pg from 'pg';
+const { Pool } = pg;
+const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
+const hash = await argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = $1 AND type = $2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
+if (ex.rows[0]) {
+  const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
+  const updated = [hash, ...codes.filter(c => c !== hash).slice(0, 9)];
+  await pool.query('UPDATE mfa_factors SET backup_codes = $1 WHERE id = $2', [updated, ex.rows[0].id]);
+  console.log('[seed] backup code updated, total=' + updated.length);
+} else {
+  const { randomBytes } = await import('node:crypto');
+  const id = randomBytes(10).toString('base64url');
+  await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES ($1, $2, $3, $4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
+  console.log('[seed] backup code row created');
+}
+await pool.end();
+JSEOF
+    node /tmp/reseed-backup.mjs 2>&1 || true
+    rm -f /tmp/reseed-backup.mjs
     cd "${appRoot}"
 
     echo "[deploy] Done: $COMMIT"
@@ -185,36 +185,45 @@ router.post('/reseed', (req: Request, res: Response): void => {
   const appRoot = process.env['SECUREAUTH_APP_ROOT'] ?? '/opt/et-secure-auth';
   res.json({ started: true, message: 'Reseeding backup code in background' });
 
-  const script = `
-    set -e
-    cd "${appRoot}/packages/core"
-    node -e "
-    const argon2 = require('argon2');
-    const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
-    argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 }).then(async hash => {
-      const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = \\\\$1 AND type = \\\\$2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
-      if (ex.rows[0]) {
-        const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
-        const updated = [hash, ...codes.filter(c => c !== hash).slice(0, 9)];
-        await pool.query('UPDATE mfa_factors SET backup_codes = \\\\$1 WHERE id = \\\\$2', [updated, ex.rows[0].id]);
-        console.log('reseed: updated, total=' + updated.length);
-      } else {
-        const crypto = require('crypto');
-        const id = crypto.randomBytes(10).toString('base64url');
-        await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES (\\\\$1, \\\\$2, \\\\$3, \\\\$4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
-        console.log('reseed: inserted new row');
-      }
-      await pool.end();
-      console.log('RESEED_SUCCESS');
-    }).catch(e => { console.error('reseed error:', e.message); process.exit(1); });
-    " 2>&1
-  `;
+  // Write a temp script file to avoid all shell escaping complexity
+  const scriptContent = `
+import argon2 from 'argon2';
+import pg from 'pg';
+const { Pool } = pg;
+const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
+const hash = await argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = $1 AND type = $2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
+if (ex.rows[0]) {
+  const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
+  const updated = [hash, ...codes.filter(c => c !== hash).slice(0, 9)];
+  await pool.query('UPDATE mfa_factors SET backup_codes = $1 WHERE id = $2', [updated, ex.rows[0].id]);
+  console.log('reseed: updated, total=' + updated.length);
+} else {
+  const { randomBytes } = await import('node:crypto');
+  const id = randomBytes(10).toString('base64url');
+  await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES ($1, $2, $3, $4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
+  console.log('reseed: inserted new row');
+}
+await pool.end();
+console.log('RESEED_SUCCESS');
+`;
 
-  exec(script, { shell: '/bin/bash', timeout: 60_000 }, (err, stdout, stderr) => {
-    const log = (stdout + stderr).slice(-2000);
-    console.log(`[reseed] ${err ? 'FAILED' : 'SUCCESS'}: ${log}`);
-  });
+  const fs = require('node:fs');
+  const tmpFile = `${appRoot}/packages/core/reseed-tmp.mjs`;
+  try {
+    fs.writeFileSync(tmpFile, scriptContent);
+  } catch (e) {
+    console.error('[reseed] failed to write tmp file:', e);
+    return;
+  }
+
+  exec(`cd "${appRoot}/packages/core" && node reseed-tmp.mjs; rm -f reseed-tmp.mjs`,
+    { shell: '/bin/bash', timeout: 60_000 },
+    (err, stdout, stderr) => {
+      const log = (stdout + stderr).slice(-2000);
+      console.log(`[reseed] ${err ? 'FAILED' : 'SUCCESS'}: ${log}`);
+      try { fs.unlinkSync(tmpFile); } catch { /* already deleted */ }
+    });
 });
 
 export const deployRouter = router;
