@@ -50,6 +50,51 @@ jobs:
           cp native-src/android/HotpManager.kt \
             android/app/src/main/java/com/engineerstech/secureauth/
 
+      # Screenshot / screen-recording protection (Tokn-style FLAG_SECURE):
+      # keeps HOTP codes, approval numbers and PWA content out of the recents
+      # preview and blocks screen capture on the device that holds the secrets.
+      - name: Inject FLAG_SECURE screenshot protection
+        run: |
+          python3 - <<'PY'
+          import glob, re, pathlib
+          matches = glob.glob("android/app/src/main/java/**/MainActivity.*", recursive=True)
+          if not matches:
+              print("WARN: MainActivity not found — skipping FLAG_SECURE injection")
+          else:
+              p = pathlib.Path(matches[0])
+              s = p.read_text()
+              if "FLAG_SECURE" in s:
+                  print("FLAG_SECURE already present")
+              elif p.suffix == ".java":
+                  if "import android.view.WindowManager;" not in s:
+                      s = re.sub(r"(package [^\n]+;\n)",
+                                 r"\1import android.view.WindowManager;\n", s, count=1)
+                  marker = "super.onCreate(savedInstanceState);"
+                  inject = (marker +
+                      "\n    getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,"
+                      " WindowManager.LayoutParams.FLAG_SECURE);")
+                  if marker in s:
+                      s = s.replace(marker, inject, 1)
+                      p.write_text(s)
+                      print("Injected FLAG_SECURE (java)")
+                  else:
+                      print("WARN: onCreate super call not found — not modified")
+              else:  # .kt
+                  if "import android.view.WindowManager" not in s:
+                      s = re.sub(r"(package [^\n]+\n)",
+                                 r"\1import android.view.WindowManager\n", s, count=1)
+                  marker = "super.onCreate(savedInstanceState)"
+                  inject = (marker +
+                      "\n        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE,"
+                      " WindowManager.LayoutParams.FLAG_SECURE)")
+                  if marker in s:
+                      s = s.replace(marker, inject, 1)
+                      p.write_text(s)
+                      print("Injected FLAG_SECURE (kotlin)")
+                  else:
+                      print("WARN: onCreate super call not found — not modified")
+          PY
+
       - name: Sync Capacitor
         run: npx cap sync android
 
