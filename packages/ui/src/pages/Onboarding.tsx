@@ -33,13 +33,13 @@ export function OnboardingPage() {
 
   // Detect platform
   const platform = typeof navigator !== 'undefined'
-    ? navigator.userAgent.includes('Win') ? 'windows'
+    ? (navigator.userAgent.includes('Win') ? 'windows'
     : navigator.userAgent.includes('Mac') ? 'macos'
     : navigator.userAgent.includes('Android') ? 'android'
     : navigator.userAgent.includes('iPhone') ? 'ios'
     : navigator.userAgent.includes('Linux') ? 'linux'
-    : 'web'
-  ;
+    : 'web')
+    : 'web';
 
   useEffect(() => {
     // Generate or load device ID
