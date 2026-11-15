@@ -142,7 +142,7 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
     perMessageDeflate: { threshold: 256 },
   });
 
-  wss.on('connection', (ws, req) => {
+  wss.on('connection', (ws: WebSocket, req: import('node:http').IncomingMessage) => {
     // Prevent unhandled 'error' events before authentication attaches handlers.
     ws.on('error', () => {});
 
@@ -159,7 +159,7 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
       ws.on('pong', () => {
         client.alive = true;
       });
-      ws.on('message', (raw) => handleMessage(client, raw));
+      ws.on('message', (raw: RawData) => handleMessage(client, raw));
       ws.on('close', () => unregister(client));
       ws.on('error', () => unregister(client));
       send(client, { type: 'ready', role: client.role });
