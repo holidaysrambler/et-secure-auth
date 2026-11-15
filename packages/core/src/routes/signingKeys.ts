@@ -82,8 +82,9 @@ router.post(
     }
 
     // Who is registering? (metadata for audit/forensics)
+    const userSub = req.user?.sub ?? 'unknown';
     const ownerKind =
-      req.user.sub === 'admin'
+      userSub === 'admin'
         ? 'admin_session'
         : typeof req.headers['x-interaction-uid'] === 'string'
           ? 'interaction'
@@ -99,7 +100,7 @@ router.post(
          owner_kind      = EXCLUDED.owner_kind,
          registered_ip   = EXCLUDED.registered_ip,
          last_seen_at    = NOW()`,
-      [canonicalId, spkiDer.toString('base64'), req.user.sub, ownerKind, req.ip ?? null],
+      [canonicalId, spkiDer.toString('base64'), userSub, ownerKind, req.ip ?? null],
     );
 
     res.json({ success: true, publicKeyId: canonicalId });
