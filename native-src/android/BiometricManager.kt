@@ -40,14 +40,35 @@ object BiometricManager {
 
     /**
      * Generate an ECDSA P-256 key pair in the Android Keystore.
-     * Key requires biometric or device credential authentication before use.
+     * Prefers StrongBox (hardware-backed, API 28+) and falls back to the TEE
+     * when StrongBox is unavailable. Key requires biometric or device credential
+     * authentication before use.
      */
     fun enrollBiometricKey(keyAlias: String): String {
         val keyPairGenerator = KeyPairGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_EC, KEYSTORE_PROVIDER
         )
 
-        val spec = KeyGenParameterSpec.Builder(
+        // Try StrongBox first (real hardware security boundary), then TEE.
+        val keyPair = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            try {
+                keyPairGenerator.initialize(buildSpec(keyAlias, strongBox = true))
+                keyPairGenerator.generateKeyPair()
+            } catch (e: Exception) {
+                keyPairGenerator.initialize(buildSpec(keyAlias, strongBox = false))
+                keyPairGenerator.generateKeyPair()
+            }
+        } else {
+            keyPairGenerator.initialize(buildSpec(keyAlias, strongBox = false))
+            keyPairGenerator.generateKeyPair()
+        }
+
+        // Return SPKI-encoded public key as base64
+        return Base64.getEncoder().encodeToString(keyPair.public.encoded)
+    }
+
+    private fun buildSpec(keyAlias: String, strongBox: Boolean): KeyGenParameterSpec {
+        val builder = KeyGenParameterSpec.Builder(
             keyAlias,
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
         )
@@ -56,13 +77,10 @@ object BiometricManager {
             .setUserAuthenticationRequired(true)
             .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
             .setInvalidatedByBiometricEnrollment(true)
-            .build()
-
-        keyPairGenerator.initialize(spec)
-        val keyPair = keyPairGenerator.generateKeyPair()
-
-        // Return SPKI-encoded public key as base64
-        return Base64.getEncoder().encodeToString(keyPair.public.encoded)
+        if (strongBox && android.os.Build.VERSION.SDK_INT >= 28) {
+            builder.setIsStrongBoxBacked(true)
+        }
+        return builder.build()
     }
 
     /**

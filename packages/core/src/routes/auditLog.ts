@@ -7,10 +7,12 @@
  * Also exports writeLog() for use by other modules.
  */
 import { Router, type Request, type Response } from 'express';
+import * as crypto from 'node:crypto';
 import { query } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { appendLedger } from '../ledger/chain.js';
+import { OfflineSyncRequestSchema } from '@secure-auth/schemas';
 
 const router = Router();
 
@@ -51,26 +53,79 @@ export async function writeLog(params: WriteLogParams): Promise<void> {
 }
 
 // ── POST /sync — Sync offline audit entries from devices ─────
+// Idempotent: validated against the shared Zod contract and de-duplicated via
+// the Idempotency-Key header (request-level) plus a per-entry dedupe marker so
+// a retried offline queue can never double-append to the hash-chained ledger.
 router.post('/sync', async (req: Request, res: Response) => {
-  const { entries } = req.body as { entries?: Array<{ event: string; timestamp: string; payload: Record<string, unknown> }> };
-
-  if (!entries || !Array.isArray(entries)) {
-    res.status(400).json({ error: 'entries array required' });
+  const parsed = OfflineSyncRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_payload', issues: parsed.error.issues });
     return;
+  }
+  const entries = parsed.data.entries;
+
+  const idempotencyKeyHeader = req.headers['idempotency-key'];
+  const idempotencyKey =
+    typeof idempotencyKeyHeader === 'string' &&
+    idempotencyKeyHeader.length > 0 &&
+    idempotencyKeyHeader.length <= 255
+      ? idempotencyKeyHeader
+      : null;
+
+  // Request-level fast path: if this Idempotency-Key was already processed,
+  // acknowledge without touching the ledger again.
+  if (idempotencyKey) {
+    const existing = await query<{ id: string }>(
+      `SELECT id FROM offline_sync_receipts WHERE idempotency_key = $1`,
+      [idempotencyKey],
+    );
+    if (existing[0]) {
+      res.json({ success: true, synced: 0, total: entries.length, duplicate: true });
+      return;
+    }
   }
 
   let synced = 0;
   for (const entry of entries) {
+    // Per-entry idempotency: use the client-provided id when present, else a
+    // deterministic content hash, so retries never write the same entry twice.
+    const derivedId = crypto
+      .createHash('sha256')
+      .update(`${entry.event}|${entry.timestamp}|${JSON.stringify(entry.payload)}`)
+      .digest('hex');
+    const entryId = (entry.id ?? derivedId).slice(0, 128);
+
+    // Atomically claim the entry. Empty result ⇒ already synced on a prior attempt.
+    const claimed = await query<{ entry_id: string }>(
+      `INSERT INTO offline_sync_entries (entry_id) VALUES ($1)
+       ON CONFLICT (entry_id) DO NOTHING
+       RETURNING entry_id`,
+      [entryId],
+    );
+    if (claimed.length === 0) continue;
+
     try {
       await appendLedger({
         eventKey: `OfflineSync.${entry.event}`,
-        payload: { ...entry.payload, originalTimestamp: entry.timestamp },
+        payload: { ...entry.payload, originalTimestamp: entry.timestamp, idempotencyKey },
       });
       synced++;
-    } catch { /* continue on error */ }
+    } catch {
+      // Release the claim so a later retry can attempt this entry again.
+      await query(`DELETE FROM offline_sync_entries WHERE entry_id = $1`, [entryId]).catch(() => {});
+    }
   }
 
-  res.json({ success: true, synced, total: entries.length });
+  // Record the receipt so subsequent retries with the same key short-circuit.
+  if (idempotencyKey) {
+    await query(
+      `INSERT INTO offline_sync_receipts (idempotency_key, entry_count) VALUES ($1, $2)
+       ON CONFLICT (idempotency_key) DO NOTHING`,
+      [idempotencyKey, entries.length],
+    ).catch(() => {});
+  }
+
+  res.json({ success: true, synced, total: entries.length, duplicate: false });
 });
 
 // ── Read Logs ─────────────────────────────────────────────────

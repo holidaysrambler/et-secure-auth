@@ -13,6 +13,7 @@
     "seed:superadmin": "tsx src/database/seed-superadmin.ts"
   },
   "dependencies": {
+    "@secure-auth/schemas": "*",
     "@simplewebauthn/server": "10.0.0",
     "@simplewebauthn/types": "10.0.0",
     "argon2": "^0.43.0",
@@ -27,6 +28,7 @@
     "otplib": "12.0.1",
     "pg": "8.11.5",
     "qrcode": "1.5.3",
+    "ws": "^8.18.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -37,6 +39,7 @@
     "@types/oidc-provider": "8.4.0",
     "@types/pg": "8.11.5",
     "@types/qrcode": "1.5.5",
+    "@types/ws": "^8.5.10",
     "tsx": "4.8.2",
     "typescript": "5.4.5"
   },

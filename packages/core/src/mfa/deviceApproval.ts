@@ -24,6 +24,7 @@ import nodemailer from 'nodemailer';
 import { query } from '../database/pool.js';
 import { issuePushChallenge } from './hotp.js';
 import { verifyTotp, decryptTotpSecret } from './totp.js';
+import { pushToAdmins, pushToDevice, signDeviceChannel } from '../ws/server.js';
 
 export type DeviceApprovalMethod = 'push' | 'totp' | 'email_otp';
 export type DeviceApprovalStatus = 'pending' | 'approved' | 'denied';
@@ -38,6 +39,7 @@ export interface DeviceApprovalChallenge {
   number: number | null;      // push: 2-digit number (01–99) — fastest approval path
   pushChallengeId: string | null;
   codeHash: string | null;    // email_otp: sha256(code) — totp: verified live
+  channelSig: string;         // HMAC channel signature for the device's /ws subscription
   expiresAt: number;           // epoch ms
   createdAt: number;
   decidedAt: number | null;
@@ -116,6 +118,7 @@ export async function issueDeviceApproval(params: {
     number,
     pushChallengeId,
     codeHash: null,
+    channelSig: signDeviceChannel(deviceId, id),
     expiresAt: Date.now() + DEVICE_APPROVAL_TTL_MS,
     createdAt: Date.now(),
     decidedAt: null,
@@ -134,7 +137,36 @@ export async function issueDeviceApproval(params: {
   }
 
   challenges.set(id, challenge);
+
+  // Instant push to every connected admin console (Electron / extension / web)
+  // so the fastest approval path never has to wait for a poll cycle.
+  pushToAdmins({
+    type: 'device_approval_new',
+    challengeId: challenge.id,
+    userId: challenge.userId,
+    deviceId: challenge.deviceId,
+    action: challenge.action,
+    method: challenge.method ?? 'push',
+    number: challenge.number ?? 0,
+    expiresAt: challenge.expiresAt,
+    pushChannelSig: challenge.channelSig,
+  });
+
   return { challenge };
+}
+
+/** Broadcast a resolved decision to admins and to the waiting device channel. */
+function notifyResolved(c: DeviceApprovalChallenge): void {
+  const frame = {
+    type: 'device_approval_resolved',
+    challengeId: c.id,
+    userId: c.userId,
+    deviceId: c.deviceId,
+    status: c.status,
+    method: c.method,
+  };
+  pushToAdmins(frame);
+  pushToDevice(c.deviceId, frame);
 }
 
 async function deliverEmailOtp(email: string, code: string): Promise<void> {
@@ -186,6 +218,7 @@ export function markApprovedByPush(pushChallengeId: string): DeviceApprovalChall
     c.status = 'approved';
     c.method = 'push';
     c.decidedAt = Date.now();
+    notifyResolved(c);
   }
   return c ?? null;
 }
@@ -209,6 +242,7 @@ export async function decideDeviceApproval(
     c.method = 'push';
     c.decidedAt = Date.now();
     approved = true;
+    notifyResolved(c);
     return { approved };
   }
 
@@ -221,6 +255,7 @@ export async function decideDeviceApproval(
     c.method = 'totp';
     c.decidedAt = Date.now();
     approved = true;
+    notifyResolved(c);
     return { approved };
   }
 
@@ -234,6 +269,7 @@ export async function decideDeviceApproval(
     c.method = 'email_otp';
     c.decidedAt = Date.now();
     approved = true;
+    notifyResolved(c);
     return { approved };
   }
 
@@ -255,5 +291,6 @@ export async function denyDeviceApproval(challengeId: string): Promise<{ denied:
   if (!c) return { denied: false };
   c.status = 'denied';
   c.decidedAt = Date.now();
+  notifyResolved(c);
   return { denied: true };
 }

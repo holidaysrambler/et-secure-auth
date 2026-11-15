@@ -254,3 +254,6 @@ export interface ConnectorMetadata {
   description: Record<string, string>;
   readme: string;
 }
+
+// ── Zod API contracts (shared request/response validation) ───
+export * from './api.js';

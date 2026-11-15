@@ -23,6 +23,7 @@ import { json } from 'express';
 import rateLimit from 'express-rate-limit';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 
 import { oidcProvider } from './oidc/provider.js';
 import { usersRouter } from './routes/users.js';
@@ -36,6 +37,7 @@ import { adminAuthRouter } from './routes/adminAuth.js';
 import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
 import { deployRouter } from './routes/deploy.js';
+import { attachWebSocketServer } from './ws/server.js';
 import {
   burstLimiter, strictAuthLimiter, bruteForceProtection,
   detectSuspiciousRequest,
@@ -201,7 +203,12 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'internal_server_error' });
 });
 
-app.listen(PORT, () => {
+// HTTP server also hosts the WebSocket push channel (/ws) used to deliver
+// login / device-approval challenges instantly to admin + device clients.
+const server = createServer(app);
+attachWebSocketServer(server);
+
+server.listen(PORT, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║           SecureAuth — Core Service v1.0.0           ║
@@ -216,6 +223,8 @@ app.listen(PORT, () => {
 ╟──────────────────────────────────────────────────────╢
 ║  Experience API routes:                              ║
 ║    /api/experience/sign-in  /api/experience/mfa      ║
+╟──────────────────────────────────────────────────────╢
+║  WebSocket push: ws://localhost:${PORT}/ws             ║
 ╚══════════════════════════════════════════════════════╝
   `);
 });

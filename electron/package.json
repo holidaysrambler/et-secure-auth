@@ -67,8 +67,7 @@
       ],
       "requestedExecutionLevel": "asInvoker",
       "certificateFile": "./cert.pfx",
-      "privateKeyFile": "./key.pfx",
-      "password": "secureauth-selfsigned"
+      "certificatePassword": "secureauth-selfsigned"
     },
     "nsis": {
       "oneClick": false,
@@ -90,6 +89,6 @@
   "optionalDependencies": {},
   "repository": {
     "type": "git",
-    "url": "https://github.com/tukitattu/et-secure-auth"
+    "url": "https://github.com/etside/et-secure-auth"
   }
 }

@@ -172,6 +172,7 @@ router.post('/password', async (req: Request, res: Response) => {
   let deviceAuthorization: {
     status: string; challengeId: string; userId: string; deviceId: string;
     action: string; method: string; number: number; expiresInSeconds: number;
+    pushChannelSig: string;
   } | null = null;
 
   const deviceId = typeof req.body['deviceId'] === 'string' && req.body['deviceId'].trim().length > 0
@@ -193,6 +194,7 @@ router.post('/password', async (req: Request, res: Response) => {
           method: c.method ?? 'push',
           number: c.number ?? 0,
           expiresInSeconds: Math.max(1, Math.round((c.expiresAt - Date.now()) / 1000)),
+          pushChannelSig: c.channelSig,
         };
       }
     }

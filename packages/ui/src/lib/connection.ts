@@ -156,21 +156,135 @@ export async function syncOfflineAuditQueue(): Promise<number> {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': stableBatchKey(unsynced.map((e) => e.id)),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ entries: unsynced }),
+      body: JSON.stringify({
+        entries: unsynced.map((e) => ({ id: e.id, event: e.event, timestamp: e.timestamp, payload: e.payload })),
+      }),
       signal: AbortSignal.timeout(5000),
     });
 
     if (res.ok) {
+      const data = await res.json() as { duplicate?: boolean };
+      if (!data.duplicate) {
+        const updated = queue.map(e => ({ ...e, synced: true }));
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(updated));
+        return unsynced.length;
+      }
+      // Duplicate acknowledgement — the server already has these entries.
       const updated = queue.map(e => ({ ...e, synced: true }));
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(updated));
-      return unsynced.length;
+      return 0;
     }
     return 0;
   } catch {
     return 0;
   }
+}
+
+// ── IndexedDB offline action queue (PWA offline-first) ────────
+// Dexie-style wrapper around raw IndexedDB so offline actions can be
+// queued durably and synced to the server once connectivity returns.
+
+const OFFLINE_IDB_NAME = 'secureauth-offline-queue';
+const OFFLINE_IDB_STORE = 'actions';
+
+export interface QueuedOfflineAction {
+  id: string;
+  event: string;
+  payload: Record<string, unknown>;
+  createdAt: number;
+}
+
+function openOfflineActionDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(OFFLINE_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(OFFLINE_IDB_STORE)) db.createObjectStore(OFFLINE_IDB_STORE, { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function withOfflineStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openOfflineActionDb().then(async (db) => {
+    return new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(OFFLINE_IDB_STORE, mode);
+      const store = tx.objectStore(OFFLINE_IDB_STORE);
+      const req = run(store);
+      req.onsuccess = () => {
+        const result = req.result;
+        tx.oncomplete = () => { void db.close(); resolve(result); };
+      };
+      req.onerror = () => { void tx.oncomplete; db.close(); reject(req.error); };
+    });
+  });
+}
+
+/** Queue an offline action (e.g. sign-in/MFA attempt) in IndexedDB */
+export async function enqueueOfflineAction(event: string, payload: Record<string, unknown>): Promise<void> {
+  // keyPath is 'id', so the record must carry its own id — do not pass a key to put().
+  await withOfflineStore('readwrite', (store) => store.put({ id: crypto.randomUUID(), event, payload, createdAt: Date.now() }));
+}
+
+/** Drain pending offline actions from IndexedDB */
+export async function getPendingOfflineActions(): Promise<QueuedOfflineAction[]> {
+  const actions = await withOfflineStore<QueuedOfflineAction[]>('readonly', (store) => store.getAll() as IDBRequest<QueuedOfflineAction[]>);
+  return actions.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** Remove a synced/cleared offline action */
+export async function deleteOfflineAction(id: string): Promise<void> {
+  const db = await openOfflineActionDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_IDB_STORE, 'readwrite');
+    tx.objectStore(OFFLINE_IDB_STORE).delete(id);
+    tx.oncomplete = () => { void db.close(); resolve(); };
+    tx.onerror = () => { void db.close(); reject(tx.error); };
+  });
+}
+
+/** Stable FNV-1a hash used as a per-batch Idempotency-Key (retry-safe). */
+function stableBatchKey(ids: string[]): string {
+  let hash = 0x811c9dc5;
+  const input = ids.slice().sort().join(',');
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `sb-${(hash >>> 0).toString(16)}-${ids.length}`;
+}
+
+/** Sync all pending IndexedDB offline actions to the server */
+export async function syncOfflineQueueViaIdb(baseUrl: string, token?: string): Promise<number> {
+  const actions = await getPendingOfflineActions();
+  if (actions.length === 0) return 0;
+  const res = await fetch(`${baseUrl}/api/audit/sync`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      // Request-level idempotency: same pending batch ⇒ same key ⇒ server
+      // acknowledges a retry without re-appending to the ledger.
+      'Idempotency-Key': stableBatchKey(actions.map((a) => a.id)),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      entries: actions.map((a) => ({
+        id: a.id,
+        event: a.event,
+        timestamp: new Date(a.createdAt).toISOString(),
+        payload: a.payload,
+      })),
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return 0;
+  const data = await res.json() as { synced?: number; duplicate?: boolean };
+  for (const a of actions) { await deleteOfflineAction(a.id); }
+  return data.duplicate ? 0 : (data.synced ?? actions.length);
 }
 
 // ── Auto-detect and notify on status change ──────────────────
@@ -184,12 +298,16 @@ export function startStatusMonitoring(intervalMs = 10000): void {
     if (newStatus !== currentStatus) {
       currentStatus = newStatus;
       listeners.forEach(fn => fn(newStatus));
-      // If we just came back online, sync the offline queue
+      // If we just came back online, sync the offline queues (localStorage + IndexedDB)
       if (newStatus === 'online') {
         void syncOfflineAuditQueue();
+        const cfg = getServerConfig();
+        const tkn = localStorage.getItem('sa_admin_token') ?? undefined;
+        void syncOfflineQueueViaIdb(cfg.baseUrl, tkn).catch(() => {});
       }
     }
   };
+
   void check();
   setInterval(check, intervalMs);
 

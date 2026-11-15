@@ -440,6 +440,22 @@ CREATE TABLE IF NOT EXISTS trusted_devices (
 
 CREATE INDEX IF NOT EXISTS idx_trusted_devices_user ON trusted_devices(user_id, device_id);
 
+-- ── Idempotent offline sync (Idempotency-Key header + per-entry dedupe) ──
+-- offline_sync_receipts: one row per Idempotency-Key so a retried offline queue
+--   batch is acknowledged once and never re-processed.
+-- offline_sync_entries: one row per logical offline entry so the append-only,
+--   hash-chained ledger can never receive the same entry twice.
+CREATE TABLE IF NOT EXISTS offline_sync_receipts (
+  idempotency_key VARCHAR(255) PRIMARY KEY,
+  entry_count     INTEGER      NOT NULL DEFAULT 0,
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS offline_sync_entries (
+  entry_id   VARCHAR(128) PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ── MFA factors extended: add USB and Biometric types ─────────
 -- ALTER only needed on existing installs where type CHECK doesn't include new values
 DO $$ BEGIN

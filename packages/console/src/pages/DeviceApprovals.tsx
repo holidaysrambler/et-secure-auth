@@ -48,6 +48,44 @@ export function DeviceApprovalsPage() {
 
   useEffect(() => { void load(); }, [load]);
 
+  // Real-time push: subscribe to the core WebSocket channel (/ws) so new and
+  // resolved challenges render instantly instead of waiting for a poll cycle.
+  useEffect(() => {
+    const token = localStorage.getItem('sa_admin_token') ?? '';
+    if (!token) return;
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retry: number | undefined;
+
+    const connect = () => {
+      ws = new WebSocket(`${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`);
+      ws.onmessage = (ev) => {
+        try {
+          const frame = JSON.parse(String(ev.data)) as { type?: string };
+          if (
+            frame.type === 'device_approval_new' ||
+            frame.type === 'device_approval_resolved' ||
+            frame.type === 'push_challenge_new'
+          ) {
+            void load();
+          }
+        } catch { /* ignore malformed frame */ }
+      };
+      ws.onclose = () => {
+        if (!closed) retry = window.setTimeout(connect, 3000);
+      };
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      if (retry) window.clearTimeout(retry);
+      if (ws) { ws.onclose = null; ws.close(); }
+    };
+  }, [load]);
+
   async function approve(a: DeviceApproval) {
     setBusyId(a.challengeId);
     const method = a.method ?? 'push';

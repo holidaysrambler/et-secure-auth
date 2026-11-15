@@ -29,8 +29,20 @@ import {
   type DeviceApprovalMethod,
 } from '../mfa/deviceApproval.js';
 import { appendLedger } from '../ledger/chain.js';
+import { pushToAdmins } from '../ws/server.js';
+import {
+  DeviceApprovalIssueSchema,
+  DeviceApprovalDecisionSchema,
+  PushChallengeIssueSchema,
+  PushChallengeRespondSchema,
+} from '@secure-auth/schemas';
 
 const router = Router();
+
+/** Reject malformed payloads against the shared Zod contract. */
+function invalidPayload(res: Response, issues: unknown): void {
+  res.status(400).json({ error: 'invalid_payload', issues });
+}
 
 // ── List all active sessions ──────────────────────────────────
 router.get('/', requireAuth(['read:users']), async (_req: Request, res: Response) => {
@@ -126,18 +138,15 @@ router.post(
   '/device-approval',
   requireAuth(['manage:users']),
   async (req: AuthenticatedRequest, res: Response) => {
-    const { userId, deviceId, action, methods } = req.body as {
-      userId?: string; deviceId?: string; action?: string; methods?: string[];
-    };
-    if (!userId || !deviceId) {
-      res.status(400).json({ error: 'userId and deviceId are required' });
+    const parsed = DeviceApprovalIssueSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      invalidPayload(res, parsed.error.issues);
       return;
     }
+    const { userId, deviceId, action, methods } = parsed.data;
 
     const result = await issueDeviceApproval({
-      userId, deviceId, action, methods: (methods ?? ['push']).filter(
-        (m): m is DeviceApprovalMethod => m === 'push' || m === 'totp' || m === 'email_otp',
-      ),
+      userId, deviceId, action, methods,
     });
 
     if ('autoApproved' in result) {
@@ -155,6 +164,7 @@ router.post(
       method: c.method,
       number: c.number,
       pushChallengeId: c.pushChallengeId,
+      pushChannelSig: c.channelSig,
       expiresInSeconds: Math.max(1, Math.round((c.expiresAt - Date.now()) / 1000)),
     });
   },
@@ -195,6 +205,7 @@ router.get(
       status: c.status,
       method: c.method,
       number: c.number,
+      pushChannelSig: c.channelSig,
       expiresAt: new Date(c.expiresAt).toISOString(),
       createdAt: new Date(c.createdAt).toISOString(),
       decidedAt: c.decidedAt ? new Date(c.decidedAt).toISOString() : null,
@@ -207,15 +218,18 @@ router.post(
   '/device-approval/:id/approve',
   requireAuth(['manage:users']),
   async (req: AuthenticatedRequest, res: Response) => {
-    const { method, totpCode, emailOtp } = req.body as {
-      method?: DeviceApprovalMethod; totpCode?: string; emailOtp?: string;
-    };
+    const parsed = DeviceApprovalDecisionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      invalidPayload(res, parsed.error.issues);
+      return;
+    }
+    const { method, totpCode, emailOtp } = parsed.data;
     const c = getDeviceApproval(req.params['id']!);
     if (!c) { res.status(404).json({ error: 'challenge_not_found_or_expired' }); return; }
 
     const result = await decideDeviceApproval(c.id, {
       userId: c.userId,
-      method: method ?? 'push',
+      method,
       totpCode,
       emailOtp,
     });
@@ -240,12 +254,12 @@ router.post(
 );
 
 router.post('/push-challenge', requireAuth(['manage:users']), async (req: AuthenticatedRequest, res: Response) => {
-  const { userId, action, deviceToken } = req.body as {
-    userId?: string; action?: string; deviceToken?: string;
-  };
-  if (!userId || !action) {
-    res.status(400).json({ error: 'userId and action are required' }); return;
+  const parsed = PushChallengeIssueSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    invalidPayload(res, parsed.error.issues);
+    return;
   }
+  const { userId, action, deviceToken } = parsed.data;
 
   const challenge = issuePushChallenge({ userId, action, deviceToken });
 
@@ -253,6 +267,16 @@ router.post('/push-challenge', requireAuth(['manage:users']), async (req: Authen
     eventKey: 'PushChallenge.Issued',
     payload: { challengeId: challenge.challengeId, action, number: challenge.number, targetUser: userId },
     userId: req.user?.sub,
+  });
+
+  // Instant push to every connected admin console (Electron / extension / web)
+  pushToAdmins({
+    type: 'push_challenge_new',
+    challengeId: challenge.challengeId,
+    userId,
+    action,
+    number: challenge.number,
+    expiresAt: challenge.expiresAt,
   });
 
   // In production: send push notification to deviceToken here
@@ -280,10 +304,12 @@ router.get('/push-challenge/:id', requireAuth(), async (req: Request, res: Respo
 
 // ── Push challenge: respond (from mobile device) ──────────────
 router.post('/push-challenge/:id/respond', async (req: Request, res: Response) => {
-  const { number, approve } = req.body as { number?: number; approve?: boolean };
-  if (number === undefined || approve === undefined) {
-    res.status(400).json({ error: 'number and approve are required' }); return;
+  const parsed = PushChallengeRespondSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    invalidPayload(res, parsed.error.issues);
+    return;
   }
+  const { number, approve } = parsed.data;
 
   const result = respondPushChallenge(req.params['id']!, Number(number), Boolean(approve));
   if (!result.success) {

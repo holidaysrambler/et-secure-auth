@@ -42,22 +42,112 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Copy native BiometricManager
+      - name: Copy native Kotlin (biometric + hardware-backed HOTP)
         run: |
           mkdir -p android/app/src/main/java/com/engineerstech/secureauth/
           cp native-src/android/BiometricManager.kt \
+            android/app/src/main/java/com/engineerstech/secureauth/
+          cp native-src/android/HotpManager.kt \
             android/app/src/main/java/com/engineerstech/secureauth/
 
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Build debug APK
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      # Android Keystore StrongBox requires minSdkVersion >= 26 (StrongBox keys
+      # additionally require API 28+, which is handled at runtime with fallback).
+      - name: Set minSdkVersion to 26
+        run: |
+          sed -i 's/minSdkVersion = .*/minSdkVersion = 26/' android/variables.gradle
+          grep -n "minSdkVersion" android/variables.gradle
 
-      - name: Upload APK
+      - name: Configure release signing (Base64 keystore from secrets)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Decoding release keystore from GitHub Secrets"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/secureauth.keystore
+            KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-secureauth}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-secureauth}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-secureauth}"
+          else
+            echo "No keystore secret — generating ephemeral self-signed keystore (zero-cost)"
+            keytool -genkeypair -v \
+              -keystore android/app/secureauth.keystore \
+              -alias secureauth \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass secureauth -keypass secureauth \
+              -dname "CN=SecureAuth, OU=engineersTech, O=engineersTech, L=NA, S=NA, C=US" >/dev/null 2>&1
+            KS_PASS="secureauth"
+            KEY_ALIAS="secureauth"
+            KEY_PASS="secureauth"
+          fi
+
+          # Expose signing properties to Gradle (Capacitor reads RELEASE_* props).
+          cat >> android/gradle.properties <<EOF
+          RELEASE_STORE_FILE=secureauth.keystore
+          RELEASE_STORE_PASSWORD=${KS_PASS}
+          RELEASE_KEY_ALIAS=${KEY_ALIAS}
+          RELEASE_KEY_PASSWORD=${KEY_PASS}
+          EOF
+
+          # Ensure the app module wires signingConfigs.release into the release
+          # buildType (Capacitor's template usually already does — inject if not).
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("android/app/build.gradle")
+          s = p.read_text()
+
+          if "signingConfigs" not in s:
+              block = '''
+          signingConfigs {
+              release {
+                  storeFile file("secureauth.keystore")
+                  storePassword project.findProperty("RELEASE_STORE_PASSWORD") ?: "secureauth"
+                  keyAlias project.findProperty("RELEASE_KEY_ALIAS") ?: "secureauth"
+                  keyPassword project.findProperty("RELEASE_KEY_PASSWORD") ?: "secureauth"
+              }
+          }
+          '''
+              s = s.replace("android {", "android {" + block, 1)
+
+          if "signingConfig signingConfigs.release" not in s:
+              s = re.sub(
+                  r"(buildTypes\s*\{\s*release\s*\{)",
+                  r"\1\n            signingConfig signingConfigs.release",
+                  s, count=1,
+              )
+
+          p.write_text(s)
+          print("build.gradle signing wired")
+          PY
+
+      - name: Build signed release APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature (apksigner)
+        run: |
+          set -euo pipefail
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          echo "Verifying $APK"
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --print-certs "$APK"
+
+      - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SecureAuth-Android-Debug-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: SecureAuth-Android-Release-APK
+          path: android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+      - name: Upload to Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/app/build/outputs/apk/release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
