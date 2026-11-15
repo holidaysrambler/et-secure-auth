@@ -196,19 +196,24 @@ const offlineTokenStore = new Map<string, string>(); // deviceId -> encrypted to
 function encryptOfflineToken(token: string): string {
   try {
     if (safeStorage?.isEncryptionAvailable?.()) {
-      return safeStorage.encryptString(token);
+      // safeStorage.encryptString returns a Buffer (Windows DPAPI/TPM) — encode
+      // to base64 so it can be held in the string-keyed offline token store.
+      return safeStorage.encryptString(token).toString('base64');
     }
-  } catch { /* fall through to v1 prefix */ }
+  } catch { /* fall through to plaintext marker */ }
+  // Encryption unavailable (rare) — store plaintext behind a marker (dev/legacy).
   return `v1:${token}`;
 }
 
 function decryptOfflineToken(stored: string): string {
+  // `v1:` marks an unencrypted fallback value from when safeStorage was unavailable.
+  if (stored.startsWith('v1:')) return stored.slice(3);
   try {
-    if (stored.startsWith('v1:') && safeStorage?.isEncryptionAvailable?.()) {
-      return safeStorage.decryptString(stored.slice(3));
+    if (safeStorage?.isEncryptionAvailable?.()) {
+      return safeStorage.decryptString(Buffer.from(stored, 'base64')).toString('utf8');
     }
   } catch { /* fall through */ }
-  return stored.startsWith('v1:') ? stored.slice(3) : stored;
+  return stored;
 }
 
 ipcMain.handle('offline-store-token', async (_event, payload: { deviceId: string; token: string }) => {
