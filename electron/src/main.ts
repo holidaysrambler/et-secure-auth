@@ -12,7 +12,7 @@
  */
 import {
   app, BrowserWindow, Menu, Tray, shell,
-  dialog, ipcMain, nativeImage,
+  dialog, ipcMain, nativeImage, safeStorage,
 } from 'electron';
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
@@ -184,9 +184,42 @@ ipcMain.handle('offline-auth', async (_event, { deviceId, method }: { deviceId: 
   if (response !== 0) return { error: 'cancelled' };
 
   // For offline mode, return a flag for the renderer to call /api/experience/mfa/offline/token
-  // when connectivity returns. For now issue a stub token locally.
-  const stubToken = crypto.randomBytes(32).toString('hex');
-  return { offlineToken: stubToken, deviceId, method, issuedAt: new Date().toISOString(), expiresIn: 900 };
+  // when connectivity returns. Issue a local token (stub exchange happens when online).
+  const token = crypto.randomBytes(32).toString('hex');
+  offlineTokenStore.set(deviceId, encryptOfflineToken(token));
+  return { offlineToken: token, deviceId, method, issuedAt: new Date().toISOString(), expiresIn: 900 };
+});
+
+// ── Offline token store (OS-keychain / safeStorage encrypted) ──
+const offlineTokenStore = new Map<string, string>(); // deviceId -> encrypted token
+
+function encryptOfflineToken(token: string): string {
+  try {
+    if (safeStorage?.isEncryptionAvailable?.()) {
+      return safeStorage.encryptString(token);
+    }
+  } catch { /* fall through to v1 prefix */ }
+  return `v1:${token}`;
+}
+
+function decryptOfflineToken(stored: string): string {
+  try {
+    if (stored.startsWith('v1:') && safeStorage?.isEncryptionAvailable?.()) {
+      return safeStorage.decryptString(stored.slice(3));
+    }
+  } catch { /* fall through */ }
+  return stored.startsWith('v1:') ? stored.slice(3) : stored;
+}
+
+ipcMain.handle('offline-store-token', async (_event, payload: { deviceId: string; token: string }) => {
+  offlineTokenStore.set(payload.deviceId, encryptOfflineToken(payload.token));
+  return true;
+});
+
+ipcMain.handle('offline-get-token', async (_event, deviceId: string) => {
+  const stored = offlineTokenStore.get(deviceId);
+  if (!stored) return null;
+  return decryptOfflineToken(stored);
 });
 
 // ── Core server ───────────────────────────────────────────────

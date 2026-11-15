@@ -4,7 +4,7 @@ import { initTheme, getTheme, setTheme, type Theme } from '../lib/theme.js';
 import {
   IconActivity, IconUsers, IconSettings, IconDatabase, IconBuilding,
   IconClipboard, IconLogOut, IconShieldCheck, IconSun, IconMoon, IconMonitor,
-  IconCode, IconStar,
+  IconCode, IconStar, IconDeviceApproval,
 } from '../lib/icons.js';
 import '../styles/tokens.css';
 
@@ -14,6 +14,7 @@ const nav = [
   { to: '/dashboard',     Icon: IconActivity,    label: 'Dashboard' },
   { to: '/users',         Icon: IconUsers,        label: 'Users' },
   { to: '/sessions',      Icon: IconShieldCheck,  label: 'Active Sessions' },
+  { to: '/device-approvals', Icon: IconDeviceApproval, label: 'Device Approvals' },
   { to: '/roles',         Icon: IconStar,         label: 'Roles & Permissions' },
   { to: '/applications',  Icon: IconCode,         label: 'Applications' },
   { to: '/organizations', Icon: IconBuilding,     label: 'Organizations' },

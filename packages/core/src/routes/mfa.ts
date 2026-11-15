@@ -871,7 +871,9 @@ router.post('/otp/enroll/verify', requireAuth(), async (req: AuthenticatedReques
 // ── Offline Admin: Issue token ────────────────────────────────
 router.post('/offline/token', requireAuth(), async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user!.sub;
-  const { deviceId, authMethod } = req.body as { deviceId?: string; authMethod?: string };
+  const { deviceId, authMethod, targetUserId } = req.body as {
+    deviceId?: string; authMethod?: string; targetUserId?: string;
+  };
   if (!deviceId) { res.status(400).json({ error: 'deviceId required' }); return; }
 
   try {
@@ -889,6 +891,7 @@ router.post('/offline/token', requireAuth(), async (req: AuthenticatedRequest, r
       deviceId,
       authMethod: (authMethod ?? 'totp') as 'biometric' | 'usb_key' | 'totp',
       scope: 'offline:admin',
+      targetUserId: targetUserId ?? undefined,
     });
 
     // Store hash of token for revocation
@@ -900,7 +903,22 @@ router.post('/offline/token', requireAuth(), async (req: AuthenticatedRequest, r
       [userId, deviceId, authMethod ?? 'totp', tokenHash],
     ).catch(() => {}); // graceful if table not migrated yet
 
-    const auditEntry = createOfflineAuditEntry('offline_session_issued', userId, deviceId, { authMethod });
+    // Offline device approval: when an offline-verified admin (biometric / USB / TOTP)
+    // approves a target user device for offline access, mark it trusted locally.
+    if (targetUserId) {
+      await query(
+        `INSERT INTO trusted_devices (id, user_id, device_id, device_label, approval_method, approved_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (user_id, device_id) DO UPDATE
+           SET approval_method = EXCLUDED.approval_method,
+               approved_by = EXCLUDED.approved_by,
+               revoked_at = NULL,
+               last_seen_at = NOW()`,
+        [generateId(), targetUserId, deviceId, `offline:${authMethod ?? 'totp'}`, authMethod ?? 'totp', userId],
+      ).catch(() => {});
+    }
+
+    const auditEntry = createOfflineAuditEntry('offline_session_issued', userId, deviceId, { authMethod, targetUserId });
     console.log('[offline audit]', JSON.stringify(auditEntry));
 
     res.json({ token, expiresIn: 900, publicKey: keyPair.publicKeyPem });

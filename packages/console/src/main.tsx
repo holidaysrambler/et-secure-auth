@@ -12,6 +12,7 @@ import { OrganizationsPage } from './pages/Organizations.js';
 import { AuditLogPage } from './pages/AuditLog.js';
 import { AdminLoginPage } from './pages/AdminLogin.js';
 import { SessionsPage } from './pages/Sessions.js';
+import { DeviceApprovalsPage } from './pages/DeviceApprovals.js';
 import { SettingsPage } from './pages/Settings.js';
 
 initTheme();
@@ -29,6 +30,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="/applications"   element={<ApplicationsPage />} />
           <Route path="/organizations"  element={<OrganizationsPage />} />
           <Route path="/sessions"       element={<SessionsPage />} />
+          <Route path="/device-approvals" element={<DeviceApprovalsPage />} />
           <Route path="/settings"       element={<SettingsPage />} />
           <Route path="/logs"           element={<AuditLogPage />} />
         </Route>

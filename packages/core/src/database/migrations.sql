@@ -421,6 +421,25 @@ CREATE INDEX IF NOT EXISTS idx_offline_sessions_admin  ON offline_sessions(admin
 CREATE INDEX IF NOT EXISTS idx_offline_sessions_device ON offline_sessions(device_id);
 CREATE INDEX IF NOT EXISTS idx_offline_sessions_sync   ON offline_sessions(synced_at) WHERE synced_at IS NULL;
 
+-- ── Trusted User Devices (admin / superadmin device approval gate) ──
+-- A user device may only complete sign-in after an admin/superadmin has
+-- approved it via one of the available methods (push / totp / email_otp / webauthn).
+CREATE TABLE IF NOT EXISTS trusted_devices (
+  id             VARCHAR(21)  PRIMARY KEY,
+  user_id       VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_id     VARCHAR(128) NOT NULL,
+  device_label  VARCHAR(256),
+  approval_method VARCHAR(16) NOT NULL DEFAULT 'none'
+                 CHECK (approval_method IN ('push','totp','email_otp','webauthn','none')),
+  approved_by   VARCHAR(21)  REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at  TIMESTAMPTZ,
+  revoked_at    TIMESTAMPTZ,
+  UNIQUE(user_id, device_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_trusted_devices_user ON trusted_devices(user_id, device_id);
+
 -- ── MFA factors extended: add USB and Biometric types ─────────
 -- ALTER only needed on existing installs where type CHECK doesn't include new values
 DO $$ BEGIN

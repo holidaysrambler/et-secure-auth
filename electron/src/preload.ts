@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   usbDetect:         ()                              => ipcRenderer.invoke('usb-detect'),
   offlineModeCheck:  ()                              => ipcRenderer.invoke('offline-mode-check'),
   offlineAuth:       (payload: { deviceId: string; method: string }) => ipcRenderer.invoke('offline-auth', payload),
+  offlineStoreToken: (payload: { deviceId: string; token: string }) => ipcRenderer.invoke('offline-store-token', payload),
+  offlineGetToken:  (deviceId: string)              => ipcRenderer.invoke('offline-get-token', deviceId),
   openConsole:       ()                              => ipcRenderer.invoke('open-console'),
   getVersion:        ()                              => ipcRenderer.invoke('get-version'),
 });

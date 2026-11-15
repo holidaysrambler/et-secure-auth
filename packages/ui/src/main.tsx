@@ -6,6 +6,7 @@ import { SignUpPage } from './pages/SignUp.js';
 import { MfaPage } from './pages/Mfa.js';
 import { MfaEnrollPage } from './pages/MfaEnroll.js';
 import { ForgotPasswordPage } from './pages/ForgotPassword.js';
+import { DeviceApprovalPage } from './pages/DeviceApproval.js';
 import { initTheme } from './lib/theme.js';
 import { startStatusMonitoring } from './lib/connection.js';
 import './styles/tokens.css';
@@ -24,6 +25,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/mfa"             element={<MfaPage />} />
         <Route path="/mfa/enroll"      element={<MfaEnrollPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/device-approval" element={<DeviceApprovalPage />} />
         <Route path="*"                element={<Navigate to="/sign-in" replace />} />
       </Routes>
     </BrowserRouter>

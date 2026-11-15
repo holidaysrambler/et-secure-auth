@@ -54,6 +54,7 @@ export interface OfflineAdminTokenPayload {
   deviceId: string;
   authMethod: 'biometric' | 'usb_key' | 'totp';
   scope: string;
+  targetUserId?: string;   // when set, this offline session authorizes the target user's device (offline device approval)
   iss: string;
   aud: string;
 }
@@ -71,6 +72,7 @@ export async function issueOfflineAdminToken(
     deviceId: payload.deviceId,
     authMethod: payload.authMethod,
     scope: payload.scope ?? 'offline:admin',
+    ...(payload.targetUserId ? { targetUserId: payload.targetUserId } : {}),
   })
     .setProtectedHeader({ alg: 'RS256' })
     .setIssuer(OFFLINE_ISSUER)

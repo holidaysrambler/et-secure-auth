@@ -11,11 +11,23 @@
  * POST /api/sessions/push-challenge         — Issue push number-matching challenge
  * GET  /api/sessions/push-challenge/:id     — Poll challenge status
  * POST /api/sessions/push-challenge/:id/respond — Approve/deny from mobile device
+ *
+ * Device Authorization Gate (admin / superadmin approval for user devices):
+ * POST /api/sessions/device-approval              — Issue approval challenge (admin)
+ * GET  /api/sessions/device-approval/pending     — List pending approvals (admin)
+ * GET  /api/sessions/device-approval/:id         — Poll approval status (device / admin)
+ * POST /api/sessions/device-approval/:id/approve — Admin decides: push | totp | email_otp
+ * POST /api/sessions/device-approval/:id/deny    — Admin denies
  */
 import { Router, type Request, type Response } from 'express';
 import { query } from '../database/pool.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { issuePushChallenge, getPushChallenge, respondPushChallenge } from '../mfa/hotp.js';
+import {
+  issueDeviceApproval, getDeviceApproval, listPendingDeviceApprovals,
+  decideDeviceApproval, denyDeviceApproval, markApprovedByPush,
+  type DeviceApprovalMethod,
+} from '../mfa/deviceApproval.js';
 import { appendLedger } from '../ledger/chain.js';
 
 const router = Router();
@@ -109,7 +121,124 @@ router.delete('/user/:userId/all', requireAuth(['manage:users']), async (req: Au
   res.json({ success: true });
 });
 
-// ── Push challenge: issue ─────────────────────────────────────
+// ── Device Authorization: issue challenge (admin) ──────────────
+router.post(
+  '/device-approval',
+  requireAuth(['manage:users']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { userId, deviceId, action, methods } = req.body as {
+      userId?: string; deviceId?: string; action?: string; methods?: string[];
+    };
+    if (!userId || !deviceId) {
+      res.status(400).json({ error: 'userId and deviceId are required' });
+      return;
+    }
+
+    const result = await issueDeviceApproval({
+      userId, deviceId, action, methods: (methods ?? ['push']).filter(
+        (m): m is DeviceApprovalMethod => m === 'push' || m === 'totp' || m === 'email_otp',
+      ),
+    });
+
+    if ('autoApproved' in result) {
+      res.json({ status: 'approved', autoApproved: true, userId, deviceId });
+      return;
+    }
+
+    const c = result.challenge;
+    res.json({
+      status: 'pending',
+      challengeId: c.id,
+      userId: c.userId,
+      deviceId: c.deviceId,
+      action: c.action,
+      method: c.method,
+      number: c.number,
+      pushChallengeId: c.pushChallengeId,
+      expiresInSeconds: Math.max(1, Math.round((c.expiresAt - Date.now()) / 1000)),
+    });
+  },
+);
+
+// ── Device Authorization: pending list (admin) ────────────────
+router.get(
+  '/device-approval/pending',
+  requireAuth(['manage:users']),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    const pending = listPendingDeviceApprovals().map((c) => ({
+      challengeId: c.id,
+      userId: c.userId,
+      deviceId: c.deviceId,
+      action: c.action,
+      status: c.status,
+      method: c.method,
+      number: c.number,
+      expiresAt: new Date(c.expiresAt).toISOString(),
+      createdAt: new Date(c.createdAt).toISOString(),
+    }));
+    res.json({ approvals: pending, total: pending.length });
+  },
+);
+
+// ── Device Authorization: status (device / admin) ─────────────
+router.get(
+  '/device-approval/:id',
+  requireAuth(),
+  async (req: Request, res: Response) => {
+    const c = getDeviceApproval(req.params['id']!);
+    if (!c) { res.status(404).json({ error: 'challenge_not_found_or_expired' }); return; }
+    res.json({
+      challengeId: c.id,
+      userId: c.userId,
+      deviceId: c.deviceId,
+      action: c.action,
+      status: c.status,
+      method: c.method,
+      number: c.number,
+      expiresAt: new Date(c.expiresAt).toISOString(),
+      createdAt: new Date(c.createdAt).toISOString(),
+      decidedAt: c.decidedAt ? new Date(c.decidedAt).toISOString() : null,
+    });
+  },
+);
+
+// ── Device Authorization: admin decides (approve / deny) ──────
+router.post(
+  '/device-approval/:id/approve',
+  requireAuth(['manage:users']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { method, totpCode, emailOtp } = req.body as {
+      method?: DeviceApprovalMethod; totpCode?: string; emailOtp?: string;
+    };
+    const c = getDeviceApproval(req.params['id']!);
+    if (!c) { res.status(404).json({ error: 'challenge_not_found_or_expired' }); return; }
+
+    const result = await decideDeviceApproval(c.id, {
+      userId: c.userId,
+      method: method ?? 'push',
+      totpCode,
+      emailOtp,
+    });
+
+    if (result.approved) {
+      res.json({ success: true, status: 'approved', method: c.method });
+    } else {
+      res.status(422).json({ success: false, error: result.reason ?? 'approval_failed' });
+    }
+  },
+);
+
+router.post(
+  '/device-approval/:id/deny',
+  requireAuth(['manage:users']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const c = getDeviceApproval(req.params['id']!);
+    if (!c) { res.status(404).json({ error: 'challenge_not_found_or_expired' }); return; }
+    const { denied } = await denyDeviceApproval(c.id);
+    res.json({ success: true, denied });
+  },
+);
+
 router.post('/push-challenge', requireAuth(['manage:users']), async (req: AuthenticatedRequest, res: Response) => {
   const { userId, action, deviceToken } = req.body as {
     userId?: string; action?: string; deviceToken?: string;
@@ -162,6 +291,10 @@ router.post('/push-challenge/:id/respond', async (req: Request, res: Response) =
   }
 
   const c = getPushChallenge(req.params['id']!);
+  // Propagate admin push approval → device authorization gate
+  if (c) {
+    markApprovedByPush(c.challengeId);
+  }
   await appendLedger({
     eventKey: approve ? 'PushChallenge.Approved' : 'PushChallenge.Denied',
     payload: { challengeId: req.params['id'], action: c?.action, numberMatched: result.success },

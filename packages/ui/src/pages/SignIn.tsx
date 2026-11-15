@@ -77,6 +77,10 @@ export function SignInPage() {
       const passData = await passRes.json() as {
         status?: string; nextStep?: string;
         enrolledFactors?: string[]; error?: string;
+        deviceAuthorization?: {
+          status: string; challengeId: string; userId: string; deviceId: string;
+          action: string; method: string; number: number; expiresInSeconds: number;
+        };
       };
 
       if (!passRes.ok) {
@@ -84,6 +88,18 @@ export function SignInPage() {
           passData.error === 'invalid_credentials' ? 'Incorrect email or password.'
           : passData.error === 'session_expired_or_not_found' ? 'Session expired. Please try again.'
           : passData.error ?? 'Sign-in failed.'
+        );
+        return;
+      }
+
+      // Device Authorization Gate — installed device blocked until admin/superadmin approval
+      if (passData.status === 'device_authorization_required' && passData.deviceAuthorization) {
+        const da = passData.deviceAuthorization;
+        navigate(
+          `/device-approval?interaction_uid=${interactionUid}&challengeId=${da.challengeId}` +
+          `&userId=${da.userId}&deviceId=${da.deviceId}&action=${da.action}` +
+          `&method=${da.method}&number=${da.number}` +
+          `&redirect_uri=${encodeURIComponent(params.get('redirect_uri') ?? '/')}`
         );
         return;
       }
@@ -140,12 +156,24 @@ export function SignInPage() {
     try {
       if (methodId === 'biometric' && isElectron) {
         const eAPI = (window as unknown as {
-          electronAPI: { biometricSign: (c: string) => Promise<string> }
+          electronAPI: {
+            biometricSign: (c: string) => Promise<string>;
+            offlineAuth: (p: { deviceId: string; method: string }) => Promise<{ offlineToken?: string }>;
+            offlineStoreToken: (p: { deviceId: string; token: string }) => Promise<boolean>;
+          };
         }).electronAPI;
+        const deviceId = localStorage.getItem('secureauth_device_id') ?? 'offline-device';
         // Generate a local challenge and sign it
         const challenge = crypto.randomUUID();
         const signature = await eAPI.biometricSign(challenge);
         addOfflineAuditEntry('OfflineAuth.Biometric', { signature: signature.slice(0, 16) + '...' });
+        const authRes = await eAPI.offlineAuth({ deviceId, method: 'biometric' });
+        const offlineToken = authRes?.offlineToken;
+        // Store the offline token encrypted via the Electron OS keychain (safeStorage)
+        if (offlineToken && eAPI.offlineStoreToken) {
+          await eAPI.offlineStoreToken({ deviceId, token: offlineToken });
+        }
+        if (offlineToken) localStorage.setItem('sa_admin_token', offlineToken);
         // Store offline session
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'biometric');

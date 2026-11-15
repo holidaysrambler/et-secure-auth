@@ -22,6 +22,7 @@ import { query, withTransaction } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
 import { hashPassword, verifyPassword, validatePassword } from '../utils/password.js';
 import { writeLog } from './auditLog.js';
+import { issueDeviceApproval, isDeviceTrusted } from '../mfa/deviceApproval.js';
 
 const router = Router();
 
@@ -100,6 +101,7 @@ const PasswordSignInSchema = z.object({
   interactionUid: z.string().min(1),
   identifier:     z.string().min(1),   // email, username, or phone
   password:       z.string().min(1),
+  deviceId:       z.string().max(128).optional(), // user device identity for device-approval gate
 });
 
 router.post('/password', async (req: Request, res: Response) => {
@@ -164,6 +166,38 @@ router.post('/password', async (req: Request, res: Response) => {
     return;
   }
 
+  // ── Device Authorization Gate ───────────────────────────────
+  // Installed user devices that are NOT yet trusted are BLOCKED until an
+  // admin / superadmin gets a fastest prompt to approve them (push / totp / email_otp).
+  let deviceAuthorization: {
+    status: string; challengeId: string; userId: string; deviceId: string;
+    action: string; method: string; number: number; expiresInSeconds: number;
+  } | null = null;
+
+  const deviceId = typeof req.body['deviceId'] === 'string' && req.body['deviceId'].trim().length > 0
+    ? (req.body['deviceId'] as string).trim()
+    : null;
+
+  if (deviceId) {
+    const trusted = await isDeviceTrusted(user.id, deviceId);
+    if (!trusted) {
+      const result = await issueDeviceApproval({ userId: user.id, deviceId, action: 'sign_in' });
+      if (!('autoApproved' in result)) {
+        const c = result.challenge;
+        deviceAuthorization = {
+          status: 'device_authorization_required',
+          challengeId: c.id,
+          userId: c.userId,
+          deviceId: c.deviceId,
+          action: c.action,
+          method: c.method ?? 'push',
+          number: c.number ?? 0,
+          expiresInSeconds: Math.max(1, Math.round((c.expiresAt - Date.now()) / 1000)),
+        };
+      }
+    }
+  }
+
   // Password verified — update session
   await query(
     `UPDATE sign_in_sessions
@@ -188,19 +222,24 @@ router.post('/password', async (req: Request, res: Response) => {
 
   await writeLog({
     key: 'Interaction.SignIn.PasswordVerified',
-    payload: { mfaRequired, mfaPolicy },
+    payload: { mfaRequired, mfaPolicy, deviceAuthorization: !!deviceAuthorization },
     userId: user.id,
     ip: clientIp(req),
     userAgent: req.headers['user-agent'],
     result: 'Success',
   });
 
+  const mfaStillRequired = !deviceAuthorization && (mfaRequired || hasMfa);
+
   res.json({
-    status: mfaRequired || hasMfa ? 'mfa_required' : 'authenticated',
+    status: deviceAuthorization
+      ? 'device_authorization_required'
+      : (mfaStillRequired ? 'mfa_required' : 'authenticated'),
     userId: user.id,
-    mfaRequired,
+    mfaRequired: mfaStillRequired,
     enrolledFactors: userMfaFactors.map((f) => f.type),
-    nextStep: mfaRequired || hasMfa ? 'mfa' : 'consent',
+    nextStep: deviceAuthorization ? 'device_approval' : (mfaStillRequired ? 'mfa' : 'consent'),
+    ...(deviceAuthorization ? { deviceAuthorization } : {}),
   });
 });
 

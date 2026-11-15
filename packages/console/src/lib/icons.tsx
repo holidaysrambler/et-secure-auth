@@ -145,3 +145,6 @@ export function IconBuilding(p: IconProps) {
 export function IconClipboard(p: IconProps) {
   return <Icon {...p}><path d="M8 3H5a2 2 0 00-2 2v13a2 2 0 002 2h10a2 2 0 002-2V5a2 2 0 00-2-2h-3"/><rect x="8" y="1" width="4" height="4" rx="1"/></Icon>;
 }
+export function IconDeviceApproval(p: IconProps) {
+  return <Icon {...p}><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><path d="M9 11l2 2 4-4"/></Icon>;
+}
