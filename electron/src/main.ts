@@ -210,7 +210,7 @@ function decryptOfflineToken(stored: string): string {
   if (stored.startsWith('v1:')) return stored.slice(3);
   try {
     if (safeStorage?.isEncryptionAvailable?.()) {
-      return safeStorage.decryptString(Buffer.from(stored, 'base64')).toString('utf8');
+      return safeStorage.decryptString(Buffer.from(stored, 'base64'));
     }
   } catch { /* fall through */ }
   return stored;
