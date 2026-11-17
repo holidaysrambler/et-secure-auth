@@ -45,3 +45,17 @@ permissions, or accounts were cloned. All bots use the OpenAI-compatible engine
 - Pushes the three agents repeatedly at sensible intervals with QA intact;
   reports status to the user in Bengali (বাংলা).
 - Created via `scripts/create-work-checker.py`.
+
+
+## Previous-session memory (restored from ZIP)
+`python3 scripts/import-agent-memory.py` (on VPS) supplied each agent's durable
+memory from the ZIP into MausBot's memory system:
+- `MEMORY.md` (injected into every prompt) holds the primary durable memory block
+  from the archive (cross-agent compositing memory / health series continuity).
+- Detailed notes are in `memory/<topic>.md` with YAML frontmatter, referenced from
+  the index — read with the agents' memory tools when relevant.
+- video gen: 4 topics (compositing, asset catalog, technique catalog, e-comm v5);
+  Health Urai v: 6 topics (Rimi continuity, production, health claims, style,
+  checklist, provenance QA); LinkedIn vid gen: 3 topics (compositing, assets,
+  LinkedIn v2). Meta Ad Business: none (archive has no saved memory).
+- Verified via `loadMemory()` and `/api/bots/<id>/memory` — all loaded, not truncated.
