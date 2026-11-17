@@ -29,6 +29,42 @@ infra/        — Docker, Nginx config
 Artifacts are available under **Actions → workflow run → Artifacts**.
 Tagged releases (`v1.0.0`) auto-upload to GitHub Releases.
 
+> GitHub Actions is currently unavailable for this private repository, so
+> releases are built on the VPS instead (below).
+
+## Building a release on the VPS
+
+Everything is scripted, so a release is three commands in the repository root:
+
+```bash
+./scripts/build-windows.sh     # signed NSIS installer (UAC, SecureAuthCore service)
+./scripts/build-android.sh     # signed release APK (stable keystore in ~/.secureauth)
+./scripts/build-downloads.sh   # downloads/: stable aliases, SecureAuth-All.zip,
+                               # SHA256SUMS.txt and latest.json
+```
+
+`build-windows.sh` needs `wine64`, `osslsigncode` and the dependencies in
+`electron/` (`cd electron && npm install`). Signing material is generated once
+and never committed:
+
+| File | Purpose |
+|---|---|
+| `electron/cert.pfx` | self-signed code-signing certificate (`SECUREAUTH_PFX_PASSWORD`, default `secureauth-selfsigned`) |
+| `~/.secureauth/secureauth.keystore` | Android release key — must be stable or upgrades fail |
+
+The Windows installer is **per-machine**: it declares `requireAdministrator`, so
+Windows shows the UAC consent dialog, and it registers the `SecureAuthCore`
+Windows service (WinSW, LocalSystem, `127.0.0.1:3001`, config in
+`%ProgramData%\SecureAuth\.env`). SecureAuth never asks for Windows credentials.
+
+## Hosted deployment
+
+`https://secureauth.daddyai.online` is served by nginx from the VPS:
+`/` is the landing page, `/app/` the PWA, `/console/` the admin console,
+`/downloads/` the release artifacts (immutable, cached by the Cloudflare edge)
+and `/api` `/oidc` `/ws` `/health` proxy to the core on `127.0.0.1:3001`.
+The site config lives in `infra/nginx/secureauth.conf`.
+
 ## Required GitHub Secrets
 
 Go to: **Settings → Secrets and variables → Actions → New repository secret**

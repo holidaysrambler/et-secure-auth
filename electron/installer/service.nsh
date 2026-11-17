@@ -3,6 +3,9 @@
 ; The installer runs elevated (perMachine + allowElevation + the
 ; requireAdministrator manifest), so Windows shows the UAC consent prompt once
 ; and the service can be registered without a second prompt.
+;
+; Electron-builder switches NSIS to the "all users" shell context for
+; per-machine installs, so $APPDATA is C:\ProgramData here.
 
 !macro customInit
   ; Upgrade path: stop an existing service before replacing its files.
@@ -10,12 +13,12 @@
 !macroend
 
 !macro customInstall
-  ; %ProgramData%\SecureAuth holds the service configuration and logs.
-  CreateDirectory "$COMMONAPPDATA\SecureAuth"
-  CreateDirectory "$COMMONAPPDATA\SecureAuth\logs"
+  ; C:\ProgramData\SecureAuth holds the service configuration and logs.
+  CreateDirectory "$APPDATA\SecureAuth"
+  CreateDirectory "$APPDATA\SecureAuth\logs"
 
-  ${IfNot} ${FileExists} "$COMMONAPPDATA\SecureAuth\.env"
-    FileOpen $0 "$COMMONAPPDATA\SecureAuth\.env" w
+  ${IfNot} ${FileExists} "$APPDATA\SecureAuth\.env"
+    FileOpen $0 "$APPDATA\SecureAuth\.env" w
     FileWrite $0 "# SecureAuth Core service configuration$\r$\n"
     FileWrite $0 "# Fill these in, then run: sc stop SecureAuthCore && sc start SecureAuthCore$\r$\n"
     FileWrite $0 "NODE_ENV=production$\r$\n"

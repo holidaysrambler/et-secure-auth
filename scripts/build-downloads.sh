@@ -5,7 +5,7 @@
 #
 # Inputs (produced by the platform builds):
 #   dist-electron/SecureAuth-Setup-*.exe
-#   packages/ui/android/app/build/outputs/apk/release/app-release.apk
+#   android/app/build/outputs/apk/release/app-release.apk
 #   packages/ui/dist/                      (PWA build, base /app/)
 #
 # Output: downloads/ with stable aliases, the one-click archive, SHA-256 sums
@@ -52,7 +52,7 @@ else
 fi
 
 # ── Android APK ───────────────────────────────────────────────
-APK_SRC="$(ls -1t packages/ui/android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)"
+APK_SRC="$(ls -1t android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)"
 APK_NAME=""
 if [ "$SKIP_APK" -eq 0 ]; then
   if [ -z "$APK_SRC" ]; then

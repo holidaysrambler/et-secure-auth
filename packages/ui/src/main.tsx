@@ -31,7 +31,7 @@ async function boot(): Promise<void> {
 
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <BrowserRouter basename="/app">
+      <BrowserRouter basename={import.meta.env.VITE_ROUTER_BASE ?? '/app'}>
         <Routes>
           <Route path="/sign-in"         element={<SignInPage />} />
           <Route path="/sign-up"         element={<SignUpPage />} />
