@@ -118,6 +118,9 @@ else
 fi
 
 if [ "$SIGN" -eq 1 ]; then
-  echo "==> Verifying signature"
-  osslsigncode verify -in "dist-electron/SecureAuth-Setup-$VERSION.exe" 2>&1 | tail -8 || true
+  echo "==> Verifying signature against the generated certificate"
+  cert="$(mktemp --suffix=.pem)"
+  openssl pkcs12 -in "$PFX" -nokeys -passin "pass:$PFX_PASS" 2>/dev/null > "$cert"
+  osslsigncode verify -in "dist-electron/SecureAuth-Setup-$VERSION.exe" -CAfile "$cert" 2>&1 | tail -12 || true
+  rm -f "$cert"
 fi

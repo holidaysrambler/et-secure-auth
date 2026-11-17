@@ -36,7 +36,7 @@ rm -f "$OUT"/*.exe "$OUT"/*.apk "$OUT"/*.zip "$OUT"/latest.json "$OUT"/SHA256SUM
 have() { [ -f "$1" ]; }
 
 # ── Windows installer ─────────────────────────────────────────
-WIN_SRC="$(ls -1t dist-electron/SecureAuth-Setup-"*.exe 2>/dev/null | head -1 || true)"
+WIN_SRC="$(ls -1t dist-electron/SecureAuth-Setup-*.exe 2>/dev/null | head -1 || true)"
 WIN_NAME=""
 if [ "$SKIP_WINDOWS" -eq 0 ]; then
   if [ -z "$WIN_SRC" ]; then
@@ -95,7 +95,7 @@ cp landing/styles.css "$STAGE/styles.css"
 
 # ── One-click bundle ──────────────────────────────────────────
 BUNDLE="SecureAuth-All.zip"
-( cd "$STAGE" && zip -qr "$ROOT/$OUT/$BUNDLE" . -x "$BUNDLE" )
+( cd "$STAGE" && zip -qr "$OUT/$BUNDLE" . -x "$BUNDLE" )
 echo "bundle: $BUNDLE"
 
 # ── Stable aliases + checksums + manifest ────────────────────
