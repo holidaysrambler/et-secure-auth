@@ -38,6 +38,16 @@
         ]
       },
       {
+        "from": "../packages/core/node_modules",
+        "to": "app/packages/core/node_modules",
+        "filter": [
+          "**/*",
+          "!**/*.map",
+          "!**/*.ts",
+          "!@types/**"
+        ]
+      },
+      {
         "from": "../packages/ui/dist",
         "to": "app/packages/ui/dist"
       },

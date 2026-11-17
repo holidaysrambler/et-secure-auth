@@ -1,5 +1,5 @@
 /**
- * SecureAuth — Core Service Entry Point  v1.0.0
+ * SecureAuth — Core Service Entry Point  v1.1.0
  *
  * Port 3001 — OIDC + Management API + Experience API
  * Port 3002 — Admin Console (static, served separately)
@@ -155,7 +155,8 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'SecureAuth Core',
-    version: '1.0.0',
+    // Kept in step with package.json by the release scripts.
+    version: process.env['npm_package_version'] ?? '1.1.0',
     timestamp: new Date().toISOString(),
   });
 });
@@ -241,7 +242,7 @@ attachWebSocketServer(server);
 server.listen(PORT, process.env['HOST'] || '127.0.0.1', () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
-║           SecureAuth — Core Service v1.0.0           ║
+║           SecureAuth — Core Service v1.1.0           ║
 ╟──────────────────────────────────────────────────────╢
 ║  API + OIDC : http://localhost:${PORT}                   ║
 ║  OIDC disco : http://localhost:${PORT}/oidc/             ║

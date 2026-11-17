@@ -103,6 +103,20 @@ npx electron-builder --win --x64 --publish never
 cd "$ROOT"
 ls -lh dist-electron/*.exe
 
+echo "==> Smoke-testing packaged core (module resolution)"
+(
+  cd dist-electron/win-unpacked/resources/app/packages/core
+  DATABASE_URL="postgres://smoke:smoke@127.0.0.1:5432/smoke" PORT=3999 NODE_ENV=production \
+    timeout 15 node dist/index.js > /tmp/core-smoke.log 2>&1 || true
+)
+if grep -q "SecureAuth" /tmp/core-smoke.log; then
+  echo "core boot ok"
+else
+  echo "ERROR: packaged core failed to boot" >&2
+  tail -20 /tmp/core-smoke.log >&2
+  exit 1
+fi
+
 if [ "$SIGN" -eq 1 ]; then
   echo "==> Verifying signature"
   osslsigncode verify -in "dist-electron/SecureAuth-Setup-$VERSION.exe" 2>&1 | tail -8 || true
