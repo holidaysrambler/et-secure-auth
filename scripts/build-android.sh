@@ -28,6 +28,26 @@ done
 : "${ANDROID_SDK_ROOT:=/opt/android-sdk}"
 export ANDROID_SDK_ROOT ANDROID_HOME="$ANDROID_SDK_ROOT"
 
+# Keep the APK version in step with package.json: Android only installs an
+# upgrade when versionCode increases, so encode the semver into an integer.
+VERSION="$(python3 -c "import json;print(json.load(open('package.json'))['version'])")"
+VERSION_CODE="$(python3 - "$VERSION" <<'PY'
+import sys
+maj, min_, pat = (int(x) for x in sys.argv[1].split('.'))
+print(maj * 10000 + min_ * 100 + pat)
+PY
+)"
+echo "==> Android version $VERSION (versionCode $VERSION_CODE)"
+python3 - "$VERSION" "$VERSION_CODE" <<'PY'
+import pathlib, re, sys
+version, code = sys.argv[1], sys.argv[2]
+p = pathlib.Path('android/app/build.gradle')
+s = p.read_text()
+s = re.sub(r'versionCode\s+\d+', f'versionCode {code}', s, count=1)
+s = re.sub(r'versionName\s+"[^"]*"', f'versionName "{version}"', s, count=1)
+p.write_text(s)
+PY
+
 echo "==> Web build (schemas, shared, console)"
 if [ ! -d node_modules/typescript ]; then
   echo "    restoring dev dependencies (pruned by the Windows build)"
