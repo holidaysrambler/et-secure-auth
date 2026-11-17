@@ -84,6 +84,9 @@
         }
       ],
       "requestedExecutionLevel": "requireAdministrator",
+      "signingHashAlgorithms": [
+        "sha256"
+      ],
       "icon": "assets/icon.png",
       "artifactName": "SecureAuth-Setup-${version}.${ext}"
     },
