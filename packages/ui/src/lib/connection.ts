@@ -27,16 +27,16 @@ export function getServerConfig(): ServerConfig {
   if (stored) {
     try { return JSON.parse(stored) as ServerConfig; } catch { /* fall through */ }
   }
-  // Default: use the VPS server URL. When the app is served FROM the VPS,
-  // window.location.origin matches. When opened from Electron/APK/PWA on
-  // a different device, this ensures it connects to the right server.
+  // Default: same-origin. The UI is served from https://secureauth.daddyai.online
+  // with /api, /health and /ws proxied to the core, so no hardcoded IP (and no
+  // mixed-content http:// URL) is needed. Standalone Electron/APK builds can
+  // override with VITE_SECUREAUTH_API_URL at build time.
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const override = (env?.['VITE_SECUREAUTH_API_URL'] ?? '').trim().replace(/\/$/, '');
+  if (override) return { baseUrl: override };
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  // If served from localhost or the VPS IP, use same origin
-  if (origin.includes('100.124.118.90') || origin.includes('localhost') || origin.includes('127.0.0.1')) {
-    return { baseUrl: origin };
-  }
-  // Default to VPS Tailscale IP — the canonical production server
-  return { baseUrl: 'http://100.124.118.90:3001' };
+  if (origin && !origin.startsWith('file://')) return { baseUrl: origin.replace(/\/$/, '') };
+  return { baseUrl: '' }; // empty => relative same-origin URLs
 }
 
 export function setServerConfig(config: ServerConfig): void {

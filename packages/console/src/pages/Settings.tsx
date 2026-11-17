@@ -317,9 +317,9 @@ function BaseUrlSettings() {
         The base URL is used as the OIDC issuer, WebAuthn RP origin, and in email links.
         Update this when deploying to a new domain or VPS IP.
       </p>
-      <Input label="Base URL" value={baseUrl} onChange={setBaseUrl} placeholder="http://100.124.118.90:3001" />
+      <Input label="Base URL" value={baseUrl} onChange={setBaseUrl} placeholder="https://secureauth.daddyai.online" />
       <div style={{ height: 12 }} />
-      <Input label="CORS Allowed Origins (comma-separated)" value={corsOrigins} onChange={setCorsOrigins} placeholder="http://100.124.118.90:3001,http://100.124.118.90:3002" />
+      <Input label="CORS Allowed Origins (comma-separated)" value={corsOrigins} onChange={setCorsOrigins} placeholder="https://secureauth.daddyai.online,https://secureauth.daddyai.online/console" />
       <Btn onClick={save} disabled={busy} style={{ marginTop: 20 }}>{busy ? 'Saving…' : 'Save Base URL'}</Btn>
     </Card>
   );

@@ -308,7 +308,7 @@ export function SignInPage() {
           {showServerConfig && (
             <div style={{ marginTop: 12 }}>
               <FieldInput label="Server URL" id="server-url" type="url"
-                value={serverUrl} onChange={setServerUrl} placeholder="http://100.124.118.90:3001" />
+                value={serverUrl} onChange={setServerUrl} placeholder="https://secureauth.daddyai.online" />
               <PrimaryButton onClick={saveServerUrl}>Save & retry</PrimaryButton>
             </div>
           )}
@@ -392,7 +392,7 @@ export function SignInPage() {
       {showServerConfig && (
         <div style={{ marginBottom: 16 }}>
           <FieldInput label="Auth Server URL" id="server-url" type="url"
-            value={serverUrl} onChange={setServerUrl} placeholder="http://100.124.118.90:3001" />
+            value={serverUrl} onChange={setServerUrl} placeholder="https://secureauth.daddyai.online" />
           <PrimaryButton onClick={saveServerUrl}>Save server URL</PrimaryButton>
         </div>
       )}

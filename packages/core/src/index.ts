@@ -61,10 +61,18 @@ app.use(requestId());
 app.use(additionalSecurityHeaders());
 
 // ── Security Headers ──────────────────────────────────────────
-// Build allowed connect origins — includes the VPS IP so the app can call
-// its own API when served from that origin, plus any configured extra origins.
-const cspConnectSrc = ["'self'", 'http://100.124.118.90:3001', 'ws://100.124.118.90:3001',
-  ...(process.env['CORS_ALLOWED_ORIGINS'] ?? '').split(',').map(o => o.trim()).filter(Boolean)];
+// Allowed origins come from the environment only. No hardcoded Tailscale IP:
+// the public UI is served from the same HTTPS origin, so 'self' covers it, and
+// standalone clients are listed explicitly via CORS_ALLOWED_ORIGINS.
+const configuredOrigins = (process.env['CORS_ALLOWED_ORIGINS'] ?? 'https://secureauth.daddyai.online')
+  .split(',').map((o) => o.trim()).filter(Boolean);
+const cspConnectSrc = [
+  "'self'",
+  ...configuredOrigins.flatMap((o) => [
+    o,
+    o.replace(/^http:\/\//, 'ws://').replace(/^https:\/\//, 'wss://'),
+  ]),
+];
 
 app.use(
   helmet({
@@ -92,12 +100,7 @@ app.use(
 );
 
 // ── CORS ──────────────────────────────────────────────────────
-const allowedOrigins = (
-  process.env['CORS_ALLOWED_ORIGINS'] ?? 'http://localhost:3001,http://localhost:3002'
-)
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
+const allowedOrigins = configuredOrigins;
 
 app.use(
   cors({
