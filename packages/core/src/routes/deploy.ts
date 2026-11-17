@@ -2,8 +2,9 @@
  * SecureAuth — Self-Deploy Endpoint
  *
  * POST /api/admin/deploy/trigger  — VPS pulls latest code and rebuilds itself.
- *   Auth: X-Deploy-Secret header (env var DEPLOY_SECRET) — no OTP needed for CI.
- *   Body: { ghToken: string }
+ *   Auth: X-Deploy-Secret header (env var DEPLOY_SECRET, min 32 chars).
+ *   Body: { ghToken?: string } — a short-lived GitHub token used only for this
+ *         fetch. It is never written to .git/config, argv, or the logs.
  *
  * GET  /api/admin/deploy/status   — Returns last deploy status and running flag.
  *   Auth: X-Deploy-Secret header.
@@ -12,19 +13,27 @@
  * bypassing SSH/Tailscale auth requirements entirely.
  */
 import { Router, type Request, type Response } from 'express';
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import * as crypto from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 const router = Router();
+
+const DEFAULT_APP_ROOT = '/opt/et-secure-auth';
+const REPO_URL = 'https://x-access-token@github.com/holidaysrambler/et-secure-auth.git';
 
 let deployRunning = false;
 let lastDeploy: { at: string; status: string; log: string; commit?: string } | null = null;
 
 function checkSecret(req: Request, res: Response): boolean {
-  // Check DEPLOY_SECRET env var only — no fallback to other secrets
   const secret = process.env['DEPLOY_SECRET'];
   if (!secret || secret.length < 32) {
-    res.status(503).json({ error: 'deploy_not_configured', message: 'Set DEPLOY_SECRET env var (min 32 chars)' });
+    res.status(503).json({
+      error: 'deploy_not_configured',
+      message: 'Set DEPLOY_SECRET env var (min 32 chars)',
+    });
     return false;
   }
   const provided = req.headers['x-deploy-secret'];
@@ -32,22 +41,105 @@ function checkSecret(req: Request, res: Response): boolean {
     res.status(401).json({ error: 'x-deploy-secret header required' });
     return false;
   }
-  try {
-    // Pad both to same length before timing-safe comparison to avoid length leak
-    const maxLen = Math.max(provided.length, secret.length, 64);
-    const a = Buffer.alloc(maxLen);
-    const b = Buffer.alloc(maxLen);
-    a.write(provided);
-    b.write(secret);
-    if (!crypto.timingSafeEqual(a, b) || provided !== secret) {
-      res.status(401).json({ error: 'invalid_deploy_secret' });
-      return false;
-    }
-  } catch {
+  // Compare fixed-length digests so neither length nor content leaks.
+  const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
+  if (!crypto.timingSafeEqual(digest(provided), digest(secret))) {
     res.status(401).json({ error: 'invalid_deploy_secret' });
     return false;
   }
   return true;
+}
+
+function appRoot(): string {
+  const root = process.env['SECUREAUTH_APP_ROOT'] || DEFAULT_APP_ROOT;
+  // The path is joined into shell-free execFile calls below, but reject
+  // anything that does not look like an absolute deployment directory.
+  if (!path.isAbsolute(root) || /[\0\r\n]/.test(root)) {
+    throw new Error('SECUREAUTH_APP_ROOT must be an absolute path');
+  }
+  return root;
+}
+
+/** Run a command, resolving with combined output. Never uses a shell. */
+function run(cmd: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
+  return new Promise<string>((resolve, reject) => {
+    execFile(cmd, args, {
+      cwd: options.cwd,
+      env: { ...process.env, ...options.env },
+      timeout: 300_000,
+      maxBuffer: 20 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      const output = `${stdout || ''}${stderr || ''}`;
+      if (error) {
+        reject(Object.assign(error, { output }));
+        return;
+      }
+      resolve(output);
+    });
+  });
+}
+
+/**
+ * Build a throwaway credential helper for one git fetch.
+ *
+ * `GIT_ASKPASS` receives the prompt on stdin and prints the answer. GitHub
+ * asks for the password after the username is taken from the URL, so only the
+ * token ever touches the script file — and the file is removed in a finally.
+ */
+async function withAskPass<T>(token: string, fn: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'secureauth-deploy-'));
+  const script = path.join(dir, 'askpass.sh');
+  await fs.writeFile(script, '#!/bin/sh\nprintf "%s\\n" "$SECUREAUTH_DEPLOY_TOKEN"\n', { mode: 0o700 });
+  try {
+    return await fn({ GIT_ASKPASS: script, GIT_TERMINAL_PROMPT: '0', SECUREAUTH_DEPLOY_TOKEN: token });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function deployVps(token: string | null): Promise<string> {
+  const root = appRoot();
+  const log: string[] = [];
+  const note = (line: string) => {
+    log.push(line);
+    console.log(`[deploy] ${line}`);
+  };
+
+  const gitEnv = token ? await withAskPass(token, async (env) => env) : {};
+  const fetchArgs = token ? ['fetch', '--quiet', REPO_URL, 'main'] : ['fetch', '--quiet', 'origin', 'main'];
+  log.push((await run('git', ['-C', root, ...fetchArgs], { env: gitEnv })).trim());
+
+  await run('git', ['-C', root, 'reset', '--hard', 'FETCH_HEAD']);
+  const commit = (await run('git', ['-C', root, 'log', '-1', '--oneline'])).trim();
+  note(`At: ${commit}`);
+
+  note('Installing dependencies...');
+  await run('npm', ['install', '--legacy-peer-deps'], { cwd: root });
+
+  note('Building core...');
+  await run('npx', ['--yes', 'tsc', '-p', 'tsconfig.json'], { cwd: path.join(root, 'packages/core') });
+
+  note('Building UI...');
+  await run('npx', ['--yes', 'vite', 'build'], { cwd: path.join(root, 'packages/ui') });
+
+  note('Building console...');
+  await run('npx', ['--yes', 'vite', 'build'], { cwd: path.join(root, 'packages/console') });
+
+  const databaseUrl = process.env['DATABASE_URL'];
+  if (databaseUrl) {
+    note('Running migrations...');
+    await run('npx', ['--yes', 'tsx', 'src/database/migrate.ts'], {
+      cwd: path.join(root, 'packages/core'),
+      env: { DATABASE_URL: databaseUrl },
+    }).catch((err: Error & { output?: string }) => {
+      note(`migration warning: ${err.message}`);
+      if (err.output) log.push(err.output);
+    });
+  } else {
+    note('DATABASE_URL not set — skipping migrations');
+  }
+
+  return `${log.join('\n')}`;
 }
 
 // ── POST /trigger ─────────────────────────────────────────────
@@ -59,9 +151,10 @@ router.post('/trigger', (req: Request, res: Response): void => {
     return;
   }
 
-  const { ghToken } = req.body as { ghToken?: string };
-  if (!ghToken || !/^[A-Za-z0-9_\-\.]+$/.test(ghToken) || ghToken.length > 200) {
-    res.status(400).json({ error: 'ghToken is required and must be a valid token string' });
+  const body = (req.body ?? {}) as { ghToken?: unknown };
+  const rawToken = typeof body.ghToken === 'string' ? body.ghToken : '';
+  if (rawToken && (!/^[A-Za-z0-9_.-]+$/.test(rawToken) || rawToken.length > 255)) {
+    res.status(400).json({ error: 'ghToken must be a valid GitHub token string' });
     return;
   }
 
@@ -69,161 +162,38 @@ router.post('/trigger', (req: Request, res: Response): void => {
   const startedAt = new Date().toISOString();
   res.json({ started: true, startedAt, message: 'Deploy started in background' });
 
-  const appRoot = process.env['SECUREAUTH_APP_ROOT'] ?? '/opt/et-secure-auth';
+  const root = process.env['SECUREAUTH_APP_ROOT'] || DEFAULT_APP_ROOT;
 
-  // Safe: ghToken validated (alphanumeric+_-.) and passed via env var, never interpolated into script
-  const script = `
-    set -e
-    cd "${appRoot}"
-    echo "[deploy] Pulling latest..."
-    git remote set-url origin "https://x-access-token:${`$_DEPLOY_GH_TOKEN`}@github.com/holidaysrambler/et-secure-auth.git"
-    git fetch origin --quiet
-    git reset --hard origin/main
-    COMMIT=$(git log -1 --oneline)
-    echo "[deploy] At: $COMMIT"
-
-    echo "[deploy] Installing deps..."
-    npm install --legacy-peer-deps 2>&1 | tail -2
-
-    echo "[deploy] Building core..."
-    cd packages/core && npx --yes tsc -p tsconfig.json
-    cd "${appRoot}"
-
-    echo "[deploy] Building UI..."
-    cd packages/ui
-    npm install --legacy-peer-deps 2>&1 | tail -1
-    npx --yes vite build 2>&1 | tail -4
-    echo "[deploy] UI dist:"
-    ls "${appRoot}/packages/ui/dist/" 2>&1 | head -3
-    cd "${appRoot}"
-
-    echo "[deploy] Building console..."
-    cd packages/console
-    npm install --legacy-peer-deps 2>&1 | tail -1
-    npx --yes vite build 2>&1 | tail -4
-    echo "[deploy] Console dist:"
-    ls "${appRoot}/packages/console/dist/" 2>&1 | head -3
-    cd "${appRoot}"
-
-    echo "[deploy] Running migrations..."
-    cd packages/core
-    DATABASE_URL="postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" NODE_ENV=development npx tsx src/database/migrate.ts 2>&1 || true
-    psql "postgres://secureauth:sa_pass_2026@localhost:5432/secureauth" < "${appRoot}/packages/core/src/database/migrations-ledger.sql" 2>&1 || true
-
-    echo "[deploy] Reseeding superadmin backup code..."
-    cd "${appRoot}/packages/core"
-    cat > /tmp/reseed-backup.mjs << 'JSEOF'
-import argon2 from 'argon2';
-import pg from 'pg';
-const { Pool } = pg;
-const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
-const hash = await argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
-const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = $1 AND type = $2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
-if (ex.rows[0]) {
-  const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
-  const updated = [hash, ...codes.filter(c => c !== hash).slice(0, 9)];
-  await pool.query('UPDATE mfa_factors SET backup_codes = $1 WHERE id = $2', [updated, ex.rows[0].id]);
-  console.log('[seed] backup code updated, total=' + updated.length);
-} else {
-  const { randomBytes } = await import('node:crypto');
-  const id = randomBytes(10).toString('base64url');
-  await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES ($1, $2, $3, $4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
-  console.log('[seed] backup code row created');
-}
-await pool.end();
-JSEOF
-    node /tmp/reseed-backup.mjs 2>&1 || true
-    rm -f /tmp/reseed-backup.mjs
-    cd "${appRoot}"
-
-    echo "[deploy] Done: $COMMIT"
-    echo "DEPLOY_SUCCESS"
-  `;
-
-  exec(script, { shell: '/bin/bash', timeout: 300_000, env: { ...process.env, _DEPLOY_GH_TOKEN: ghToken } }, (err, stdout, stderr) => {
-    deployRunning = false;
-    const log = (stdout + stderr).slice(-5000); // Keep more log
-    const commit = log.match(/At: (.+)/)?.[1] ?? 'unknown';
-    lastDeploy = {
-      at: new Date().toISOString(),
-      status: err ? 'failed' : 'success',
-      log,
-      commit,
-    };
-
-    console.log(`[deploy] ${err ? 'FAILED' : 'SUCCESS'}: ${commit}`);
-    if (err) console.error('[deploy] error:', err.message);
-
-    // Write log to disk for post-restart inspection
-    const fs = require('node:fs');
-    const logPath = `${appRoot}/logs/deploy-${Date.now()}.log`;
-    try {
-      fs.mkdirSync(`${appRoot}/logs`, { recursive: true });
-      fs.writeFileSync(logPath, `status=${err ? 'failed' : 'success'}\ncommit=${commit}\n\n${log}`);
-    } catch { /* non-fatal */ }
-
-    // Restart service after successful deploy (systemd will restart us)
-    if (!err) {
-      setTimeout(() => {
-        exec('systemctl restart secureauth-core', () => {});
-        setTimeout(() => process.exit(0), 2000);
-      }, 1000);
-    }
-  });
+  deployVps(rawToken || null)
+    .then(async (log) => {
+      lastDeploy = { at: new Date().toISOString(), status: 'success', log: log.slice(-5000) };
+      await fs.mkdir(path.join(root, 'logs'), { recursive: true }).catch(() => undefined);
+      await fs
+        .writeFile(path.join(root, 'logs', `deploy-${Date.now()}.log`), `status=success\n\n${log}`)
+        .catch(() => undefined);
+      // Restart after responding; systemd brings the API back on new code.
+      execFile('systemctl', ['restart', 'secureauth-core'], () => {
+        setTimeout(() => process.exit(0), 1500);
+      });
+    })
+    .catch(async (err: Error & { output?: string }) => {
+      const log = `${err.message}\n${err.output ?? ''}`.slice(-5000);
+      lastDeploy = { at: new Date().toISOString(), status: 'failed', log };
+      await fs.mkdir(path.join(root, 'logs'), { recursive: true }).catch(() => undefined);
+      await fs
+        .writeFile(path.join(root, 'logs', `deploy-${Date.now()}.log`), `status=failed\n\n${log}`)
+        .catch(() => undefined);
+      console.error('[deploy] FAILED:', err.message);
+    })
+    .finally(() => {
+      deployRunning = false;
+    });
 });
 
 // ── GET /status ───────────────────────────────────────────────
 router.get('/status', (req: Request, res: Response): void => {
   if (!checkSecret(req, res)) return;
   res.json({ running: deployRunning, lastDeploy });
-});
-
-// ── POST /reseed — reseed superadmin backup code without full deploy ──────────
-router.post('/reseed', (req: Request, res: Response): void => {
-  if (!checkSecret(req, res)) return;
-
-  const appRoot = process.env['SECUREAUTH_APP_ROOT'] ?? '/opt/et-secure-auth';
-  res.json({ started: true, message: 'Reseeding backup code in background' });
-
-  // Write a temp script file to avoid all shell escaping complexity
-  const scriptContent = `
-import argon2 from 'argon2';
-import pg from 'pg';
-const { Pool } = pg;
-const pool = new Pool({ connectionString: 'postgres://secureauth:sa_pass_2026@localhost:5432/secureauth' });
-const hash = await argon2.hash('856777SUPER', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
-const ex = await pool.query('SELECT id, backup_codes FROM mfa_factors WHERE user_id = $1 AND type = $2', ['jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode']);
-if (ex.rows[0]) {
-  const codes = Array.isArray(ex.rows[0].backup_codes) ? ex.rows[0].backup_codes : [];
-  const updated = [hash, ...codes.filter(c => c !== hash).slice(0, 9)];
-  await pool.query('UPDATE mfa_factors SET backup_codes = $1 WHERE id = $2', [updated, ex.rows[0].id]);
-  console.log('reseed: updated, total=' + updated.length);
-} else {
-  const { randomBytes } = await import('node:crypto');
-  const id = randomBytes(10).toString('base64url');
-  await pool.query('INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at) VALUES ($1, $2, $3, $4, NOW(), NOW())', [id, 'jZJd1x0xO6AsK5Pv2tClZ', 'BackupCode', [hash]]);
-  console.log('reseed: inserted new row');
-}
-await pool.end();
-console.log('RESEED_SUCCESS');
-`;
-
-  const fs = require('node:fs');
-  const tmpFile = `${appRoot}/packages/core/reseed-tmp.mjs`;
-  try {
-    fs.writeFileSync(tmpFile, scriptContent);
-  } catch (e) {
-    console.error('[reseed] failed to write tmp file:', e);
-    return;
-  }
-
-  exec(`cd "${appRoot}/packages/core" && node reseed-tmp.mjs; rm -f reseed-tmp.mjs`,
-    { shell: '/bin/bash', timeout: 60_000 },
-    (err, stdout, stderr) => {
-      const log = (stdout + stderr).slice(-2000);
-      console.log(`[reseed] ${err ? 'FAILED' : 'SUCCESS'}: ${log}`);
-      try { fs.unlinkSync(tmpFile); } catch { /* already deleted */ }
-    });
 });
 
 export const deployRouter = router;

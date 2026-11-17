@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SecureAuth — Open identity, MFA and admin console</title>
+<meta name="description" content="SecureAuth is a self-hosted OIDC identity platform with TOTP, WebAuthn, backup codes, device approval and an admin console. Downloads for Windows 10/11, Android and PWA." />
+<meta name="theme-color" content="#6139F5" />
+<link rel="icon" href="/app/icons/icon-192.png" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/"><span class="mark">S</span> SecureAuth</a>
+  <nav>
+    <a href="#downloads">Downloads</a>
+    <a href="#install">Install</a>
+    <a href="/manual.html">Manual</a>
+    <a class="btn btn-ghost" href="/app/">Open app</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">engineersTech · v<span id="version">1.1.0</span></p>
+      <h1>Identity, MFA and admin control<br /><span class="grad">in one self-hosted stack.</span></h1>
+      <p class="lede">
+        SecureAuth is an OIDC provider with TOTP, WebAuthn, backup codes, instant
+        device-approval push and a role-aware admin console. Run it in the browser
+        as a PWA, as a signed Windows desktop app, or on Android with hardware-backed
+        keys.
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" href="/downloads/SecureAuth-All.zip">Download everything (.zip)</a>
+        <a class="btn" href="#downloads">Pick a platform</a>
+      </div>
+      <p class="hint" id="bundle-hint">One archive with the Windows installer, signed APK, PWA bundle and manual.</p>
+    </div>
+    <div class="card mock" aria-hidden="true">
+      <div class="mock-row"><span class="dot"></span> sign-in</div>
+      <div class="mock-field">admin@your-domain</div>
+      <div class="mock-field">••••••••••</div>
+      <div class="mock-btn">Continue</div>
+      <div class="mock-note">MFA · TOTP / WebAuthn / backup code</div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <article class="card"><h3>OIDC + RBAC</h3><p>Authorization-code flow, rotating signing keys, organizations, roles and per-application scopes.</p></article>
+    <article class="card"><h3>MFA that fits</h3><p>TOTP, WebAuthn/passkeys, single-use backup codes and 15-minute admin sessions with device approval.</p></article>
+    <article class="card"><h3>Offline fallback</h3><p>Hardware-backed HOTP on Android (StrongBox/TEE) and encrypted offline admin tokens on Windows.</p></article>
+    <article class="card"><h3>Ship anywhere</h3><p>PWA install, signed NSIS installer, signed APK and a Chrome extension, all built from one repo.</p></article>
+  </section>
+
+  <section id="downloads" class="downloads">
+    <div class="section-head">
+      <h2>Downloads</h2>
+      <p>Signed builds, published from the VPS. Checksums are in <a href="/downloads/latest.json">latest.json</a>.</p>
+    </div>
+    <div class="dl-grid" id="dl-grid">
+      <article class="dl" data-file="SecureAuth-Setup.exe">
+        <div class="dl-icon">⊞</div>
+        <h3>Windows 10 / 11</h3>
+        <p>NSIS installer, per-machine, requests administrator rights and installs the SecureAuth Core service.</p>
+        <a class="btn btn-primary" href="/downloads/SecureAuth-Setup.exe" data-dl>Download .exe</a>
+        <small data-meta>Signature: self-signed (engineersTech)</small>
+      </article>
+      <article class="dl" data-file="SecureAuth.apk">
+        <div class="dl-icon">◎</div>
+        <h3>Android</h3>
+        <p>Release APK, minSdk 26, signed, StrongBox/TEE-backed biometrics and HOTP.</p>
+        <a class="btn btn-primary" href="/downloads/SecureAuth.apk" data-dl>Download .apk</a>
+        <small data-meta>Signature: self-signed (engineersTech)</small>
+      </article>
+      <article class="dl" data-file="SecureAuth-PWA.zip">
+        <div class="dl-icon">◈</div>
+        <h3>PWA / web</h3>
+        <p>Static build you can host anywhere. Install it from the browser, or use the hosted app.</p>
+        <a class="btn" href="/downloads/SecureAuth-PWA.zip" data-dl>Download .zip</a>
+        <small data-meta>Or <a href="/app/">open the hosted app</a></small>
+      </article>
+      <article class="dl" data-file="SecureAuth-All.zip">
+        <div class="dl-icon">▣</div>
+        <h3>Everything</h3>
+        <p>All platforms, the manual, checksums and the offline verification steps in one archive.</p>
+        <a class="btn" href="/downloads/SecureAuth-All.zip" data-dl>Download .zip</a>
+        <small data-meta>Recommended for new installs</small>
+      </article>
+    </div>
+  </section>
+
+  <section id="install" class="install">
+    <h2>Windows 10 / 11 — required install method</h2>
+    <ol class="steps">
+      <li><strong>Download</strong> <code>SecureAuth-Setup.exe</code> and keep it on the machine you administer.</li>
+      <li><strong>Run it.</strong> Windows shows the UAC prompt (“Do you want to allow this app to make changes?”). Choose <em>Yes</em> — the installer needs administrator rights to install for all users and register the <code>SecureAuthCore</code> service.</li>
+      <li><strong>Choose a folder</strong> (default <code>C:\Program Files\SecureAuth</code>) and finish the wizard. The service starts automatically and listens on <code>127.0.0.1:3001</code>.</li>
+      <li><strong>Point the app at your data.</strong> Put the connection settings in <code>%APPDATA%\SecureAuth\.env</code> (the installer opens the folder for you on first run). See the <a href="/manual.html#windows-env">manual</a> for the exact keys.</li>
+      <li><strong>Launch SecureAuth</strong> from the Start menu. The tray icon opens the app and the admin console.</li>
+    </ol>
+    <div class="callout">
+      <strong>Why the prompt?</strong> A per-machine install writes to <code>Program Files</code> and installs a Windows service. Both require elevation, so the installer declares <code>requireAdministrator</code> and Windows collects the consent through its own UAC dialog. SecureAuth never asks for or stores your Windows password.
+    </div>
+    <p class="hint">Managed fleet? Deploy with <code>SecureAuth-Setup.exe /S</code> from an elevated management tool; see the manual.</p>
+  </section>
+
+  <section class="faq">
+    <h2>Before you install</h2>
+    <details><summary>Windows SmartScreen says “Unknown publisher”.</summary><p>The builds are signed with engineersTech’s self-signed certificate, not a commercial CA certificate. Verify the SHA-256 from <a href="/downloads/latest.json">latest.json</a>, then choose <em>More info → Run anyway</em>.</p></details>
+    <details><summary>Android blocks the APK.</summary><p>Enable “Install unknown apps” for your browser or file manager, then install. The APK is signed with the engineersTech release key.</p></details>
+    <details><summary>Do I need a server?</summary><p>The browser and Android clients use the hosted core at <code>secureauth.daddyai.online</code>. The Windows build can either run its own local core service or point at a remote one; both are described in the manual.</p></details>
+    <details><summary>How do I verify a download?</summary><p>Compare <code>sha256sum</code> (Linux/macOS) or <code>Get-FileHash</code> (PowerShell) with the value in <code>latest.json</code>.</p></details>
+  </section>
+</main>
+
+<footer>
+  <span>© engineersTech · SecureAuth</span>
+  <span><a href="/manual.html">Manual</a> · <a href="/downloads/latest.json">Release manifest</a> · <a href="/app/">App</a></span>
+</footer>
+
+<script>
+  (async () => {
+    try {
+      const res = await fetch('/downloads/latest.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.version) {
+        document.getElementById('version').textContent = data.version;
+        document.title = `SecureAuth ${data.version} — Open identity, MFA and admin console`;
+      }
+      const byName = new Map((data.files || []).map(f => [f.name, f]));
+      document.querySelectorAll('[data-file]').forEach(card => {
+        const file = byName.get(card.dataset.file);
+        if (!file) return;
+        const link = card.querySelector('[data-dl]');
+        if (link) link.href = `/downloads/${file.name}`;
+        const meta = card.querySelector('[data-meta]');
+        if (meta && file.size) {
+          const mb = (file.size / 1048576).toFixed(1);
+          const sha = file.sha256 ? ` · SHA-256 ${file.sha256.slice(0, 12)}…` : '';
+          meta.textContent = `${mb} MB${sha}`;
+        }
+      });
+      const bundle = byName.get('SecureAuth-All.zip');
+      if (bundle && bundle.size) {
+        document.getElementById('bundle-hint').textContent =
+          `One archive · ${(bundle.size / 1048576).toFixed(1)} MB · Windows installer, APK, PWA and manual.`;
+      }
+    } catch { /* manifest not built yet — static links still work */ }
+  })();
+</script>
+</body>
+</html>

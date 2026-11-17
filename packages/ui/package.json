@@ -1,6 +1,6 @@
 {
   "name": "@secure-auth/ui",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "SecureAuth sign-in experience UI",
   "private": true,
   "type": "module",

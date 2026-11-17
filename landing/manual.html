@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SecureAuth — Installation & Operations Manual</title>
+<meta name="theme-color" content="#6139F5" />
+<link rel="icon" href="/app/icons/icon-192.png" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/"><span class="mark">S</span> SecureAuth</a>
+  <nav><a href="/">Home</a><a href="/#downloads">Downloads</a><a class="btn btn-ghost" href="/app/">Open app</a></nav>
+</header>
+
+<main class="manual">
+  <h1>Installation &amp; operations manual</h1>
+  <p class="lede">Covers Windows 10/11, Android, the installable PWA, first-run administration and troubleshooting. Version <span id="version">1.1.0</span>.</p>
+
+  <nav class="toc">
+    <strong>Contents</strong>
+    <ol>
+      <li><a href="#before">Before you start</a></li>
+      <li><a href="#windows">Windows 10 / 11 (required method)</a></li>
+      <li><a href="#windows-env">Windows configuration file</a></li>
+      <li><a href="#windows-service">The SecureAuthCore service</a></li>
+      <li><a href="#android">Android</a></li>
+      <li><a href="#pwa">PWA (browser install)</a></li>
+      <li><a href="#first-run">First-run administration</a></li>
+      <li><a href="#verify">Verifying downloads</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
+      <li><a href="#security">Security notes</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="before">1. Before you start</h2>
+  <table>
+    <tr><th>Platform</th><th>Requirements</th></tr>
+    <tr><td>Windows 10 / 11</td><td>64-bit, 200 MB free, administrator rights for installation. The app runs the UI; the optional local core needs PostgreSQL 14+ and a <code>DATABASE_URL</code>.</td></tr>
+    <tr><td>Android</td><td>Android 8.0 (API 26) or newer, biometrics recommended. Allows install from your browser/file manager.</td></tr>
+    <tr><td>PWA</td><td>Chrome/Edge 90+, Safari 15+ or Firefox 100+. HTTPS is required for install and service workers.</td></tr>
+  </table>
+  <div class="note">The browser and Android clients can use the hosted core at <code>https://secureauth.daddyai.online</code>. The Windows installer also registers a local core service, which is only useful when you configure a database for it.</div>
+
+  <h2 id="windows">2. Windows 10 / 11 — required install method</h2>
+  <p>Always install from the signed installer with elevation. Copying the application folder by hand skips the service registration and the Program Files ACLs.</p>
+  <ol>
+    <li>Download <code>SecureAuth-Setup.exe</code> from the <a href="/#downloads">downloads section</a>.</li>
+    <li>Right-click the file and choose <strong>Run as administrator</strong> (or double-click; the manifest already requests elevation).</li>
+    <li>Windows displays the UAC consent dialog: <em>“Do you want to allow this app to make changes to your device?”</em> Choose <strong>Yes</strong>. This is the only administrative prompt; SecureAuth never asks for a Windows password.</li>
+    <li>Accept the licence, choose the destination (default <code>C:\Program Files\SecureAuth</code>) and install. The wizard is per-machine, so every user on the device gets the app.</li>
+    <li>At the end, leave <strong>Launch SecureAuth</strong> checked. The tray icon opens the sign-in window; <em>Admin console</em> opens the role-aware console.</li>
+  </ol>
+
+  <h3>Silent / managed deployment</h3>
+  <p>From an elevated management shell (Intune, PDQ, SCCM, GPO script):</p>
+  <pre><code>SecureAuth-Setup.exe /S /D=C:\Program Files\SecureAuth</code></pre>
+  <p><code>/S</code> is the NSIS silent switch and <code>/D</code> must be the last argument. The service is installed and started by the same script.</p>
+
+  <h3>Upgrading an existing install</h3>
+  <p>Run the newer installer over the old one. Settings in <code>%APPDATA%\SecureAuth\.env</code> and <code>%ProgramData%\SecureAuth\.env</code> are preserved; the service is stopped during the file copy and restarted afterwards.</p>
+
+  <h3>Uninstalling</h3>
+  <p>Settings → Apps → SecureAuth → Uninstall, or <code>C:\Program Files\SecureAuth\Uninstall SecureAuth.exe</code>. The uninstaller stops and removes the <code>SecureAuthCore</code> service. Add <code>/S</code> for a silent removal. Configuration files under <code>%APPDATA%</code> and <code>%ProgramData%</code> are left in place so a reinstall keeps your data; delete them manually if you are decommissioning the machine.</p>
+
+  <h2 id="windows-env">3. Windows configuration file</h2>
+  <p>The desktop app reads connection settings from <code>%APPDATA%\SecureAuth\.env</code>. The local core service reads <code>%ProgramData%\SecureAuth\.env</code>. Create them with Notepad (run as administrator for the ProgramData file) using the keys below.</p>
+  <pre><code>DATABASE_URL=postgres://user:password@127.0.0.1:5432/secureauth
+OIDC_ISSUER=http://localhost:3001
+OIDC_JWKS_PRIVATE_KEY=&lt;base64 or PEM&gt;
+SECURE_AUTH_ENCRYPTION_KEY=&lt;32-byte hex&gt;
+COOKIE_SECRET=&lt;long random string&gt;
+WEBAUTHN_RP_ID=localhost
+WEBAUTHN_RP_ORIGIN=http://localhost:3001
+CORS_ALLOWED_ORIGINS=http://localhost:3001
+NODE_ENV=production</code></pre>
+  <table>
+    <tr><th>Key</th><th>Purpose</th></tr>
+    <tr><td><code>DATABASE_URL</code></td><td>PostgreSQL connection string for the core.</td></tr>
+    <tr><td><code>OIDC_JWKS_PRIVATE_KEY</code></td><td>Signing key for OIDC tokens. Generate once and keep it stable.</td></tr>
+    <tr><td><code>SECURE_AUTH_ENCRYPTION_KEY</code></td><td>Encrypts stored secrets at rest. Rotating it invalidates stored ciphertext.</td></tr>
+    <tr><td><code>COOKIE_SECRET</code></td><td>Signs session cookies. Use at least 32 random bytes.</td></tr>
+    <tr><td><code>NODE_ENV</code></td><td>Must be <code>production</code> for any real deployment.</td></tr>
+  </table>
+  <div class="note">If you only use the hosted service, leave the files absent. The desktop window then targets the configured remote origin and the local service stays idle.</div>
+
+  <h2 id="windows-service">4. The SecureAuthCore service</h2>
+  <p>The installer registers a Windows service so the local core can run without an interactive session and restart automatically after failures.</p>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Service name</td><td><code>SecureAuthCore</code></td></tr>
+    <tr><td>Account</td><td>LocalSystem</td></tr>
+    <tr><td>Startup</td><td>Automatic</td></tr>
+    <tr><td>Listener</td><td><code>127.0.0.1:3001</code> (loopback only)</td></tr>
+    <tr><td>Configuration</td><td><code>%ProgramData%\SecureAuth\.env</code></td></tr>
+    <tr><td>Logs</td><td><code>%ProgramData%\SecureAuth\logs</code></td></tr>
+  </table>
+  <p>Inspect or control it from an elevated prompt:</p>
+  <pre><code>sc query SecureAuthCore
+sc stop SecureAuthCore
+sc start SecureAuthCore
+Get-Content "$env:ProgramData\SecureAuth\logs\SecureAuthCore.out.log" -Tail 50</code></pre>
+  <div class="note">Do not run a second copy of the core on port 3001. If the service is running, the desktop app attaches to it instead of starting its own child process.</div>
+
+  <h2 id="android">5. Android</h2>
+  <ol>
+    <li>Download <code>SecureAuth.apk</code> to the device.</li>
+    <li>Open it. Android asks to allow installs from the app you downloaded it with — enable <em>Allow from this source</em>.</li>
+    <li>Tap <strong>Install</strong>, then <strong>Open</strong>. The APK is signed with the engineersTech release key; upgrades must use the same key, so do not mix builds from other sources.</li>
+    <li>Sign in, then enrol biometrics when prompted. Secrets are bound to StrongBox/TEE keys where the device supports it. Screenshot protection is enabled for code and approval screens.</li>
+  </ol>
+
+  <h2 id="pwa">6. PWA (browser install)</h2>
+  <ol>
+    <li>Open <a href="/app/">https://secureauth.daddyai.online/app/</a> in Chrome or Edge.</li>
+    <li>Click the install icon in the address bar, or menu → <em>Install SecureAuth</em>.</li>
+    <li>On iOS: Share → <em>Add to Home Screen</em>.</li>
+  </ol>
+  <p>The service worker caches the shell for offline viewing but never caches API responses. Offline actions queue in IndexedDB and replay when connectivity returns.</p>
+  <p>To host the PWA yourself, unzip <code>SecureAuth-PWA.zip</code> and serve it over HTTPS with SPA fallback to <code>index.html</code>. The build expects to live at <code>/app/</code>.</p>
+
+  <h2 id="first-run">7. First-run administration</h2>
+  <ol>
+    <li>Sign in with an administrator account. A new admin device is challenged for a one-time code before the console unlocks.</li>
+    <li>Enrol a TOTP authenticator and, if available, a passkey (WebAuthn).</li>
+    <li>Generate single-use backup codes from the MFA settings page and store them offline. There is no built-in universal recovery code — recovery is performed with the codes you generate.</li>
+    <li>Admin sessions expire after 15 minutes. The console shows the countdown and a logout control; sessions can be inspected and revoked from the sessions page.</li>
+  </ol>
+
+  <h2 id="verify">8. Verifying downloads</h2>
+  <p>Every file and its SHA-256 is listed in <a href="/downloads/latest.json">/downloads/latest.json</a>.</p>
+  <pre><code># PowerShell
+Get-FileHash .\SecureAuth-Setup.exe -Algorithm SHA256
+
+# Linux / macOS
+shasum -a 256 SecureAuth-Setup.exe</code></pre>
+  <p>The EXE and APK are signed with a self-signed engineersTech certificate. Verify the EXE signature with <code>Get-AuthenticodeSignature .\SecureAuth-Setup.exe</code> and the APK with <code>apksigner verify --print-certs SecureAuth.apk</code>.</p>
+
+  <h2 id="troubleshooting">9. Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>Fix</th></tr>
+    <tr><td>Installer says it needs permission</td><td>Run it from an administrator account and accept the UAC prompt. Group Policy may block unsigned installers; verify the hash and allow the publisher.</td></tr>
+    <tr><td><code>SecureAuthCore</code> stops immediately</td><td>Read the logs under <code>%ProgramData%\SecureAuth\logs</code>. The usual cause is a missing or wrong <code>DATABASE_URL</code> in <code>%ProgramData%\SecureAuth\.env</code>.</td></tr>
+    <tr><td>Port 3001 already in use</td><td>Stop the other process (<code>netstat -ano | findstr :3001</code>) or the previous service instance.</td></tr>
+    <tr><td>Blank window after upgrade</td><td>Hard-refresh (<code>Ctrl+Shift+R</code>) or clear the service worker cache; the SPA now lives under <code>/app/</code>.</td></tr>
+    <tr><td>Android “App not installed”</td><td>An older build signed with a different key is present. Uninstall it first, then install this APK.</td></tr>
+    <tr><td>PWA will not install</td><td>Install requires HTTPS and a valid manifest. Confirm <code>/app/manifest.webmanifest</code> loads and the service worker registers.</td></tr>
+  </table>
+
+  <h2 id="security">10. Security notes</h2>
+  <ul>
+    <li>The installer requests elevation through Windows UAC. SecureAuth does not collect, transmit or store Windows credentials.</li>
+    <li>The core binds to <code>127.0.0.1</code> by default. Do not expose it directly; publish the HTTPS reverse proxy instead.</li>
+    <li>Backup codes are generated per user and stored as argon2 hashes. No universal recovery code ships with the product.</li>
+    <li>Keep <code>SECURE_AUTH_ENCRYPTION_KEY</code> and <code>OIDC_JWKS_PRIVATE_KEY</code> out of version control and back them up separately from the database.</li>
+    <li>Certificate warnings are expected until the self-signed certificate is replaced with a CA-issued code-signing certificate.</li>
+  </ul>
+</main>
+
+<footer><span>© engineersTech · SecureAuth</span><span><a href="/">Home</a> · <a href="/#downloads">Downloads</a></span></footer>
+<script>
+  fetch('/downloads/latest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+    if (d && d.version) document.getElementById('version').textContent = d.version;
+  }).catch(() => {});
+</script>
+</body>
+</html>

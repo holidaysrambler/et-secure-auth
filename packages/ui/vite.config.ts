@@ -3,17 +3,18 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  base: '/app/',
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        id: '/',
+        id: '/app/',
         name: 'SecureAuth',
         short_name: 'SecureAuth',
         description: 'engineersTech SecureAuth — MFA/2FA identity platform',
-        start_url: '/',
-        scope: '/',
+        start_url: '/app/',
+        scope: '/app/',
         display: 'standalone',
         orientation: 'any',
         background_color: '#f5f5f7',
@@ -25,7 +26,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        navigateFallback: '/index.html',
+        navigateFallback: '/app/index.html',
         navigateFallbackDenylist: [/^\/api/, /^\/oidc/],
       },
       devOptions: {

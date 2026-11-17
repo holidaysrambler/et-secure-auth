@@ -20,31 +20,40 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
           DEPLOY_SECRET: ${{ secrets.VPS_DEPLOY_SECRET }}
         run: |
-          cat > /tmp/vps_deploy.sh << 'SCRIPT'
+          cat > /tmp/vps_deploy.sh <<'SCRIPT'
           #!/bin/bash
-          set -e
+          # Runs on the VPS as root. Secrets arrive through the environment only.
+          set -euo pipefail
           cd /opt/et-secure-auth
-          git remote set-url origin "https://x-access-token:GHTOKEN_PLACEHOLDER@github.com/holidaysrambler/et-secure-auth.git"
-          git fetch origin --quiet && git reset --hard origin/main
+
+          askpass=$(mktemp)
+          printf '#!/bin/sh\nprintf "%%s\\n" "$GH_TOKEN"\n' > "$askpass"
+          chmod 700 "$askpass"
+          trap 'rm -f "$askpass"' EXIT
+
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$askpass" \
+            git fetch --quiet https://x-access-token@github.com/holidaysrambler/et-secure-auth.git main
+          git reset --hard FETCH_HEAD
           echo "Code: $(git log -1 --oneline)"
-          grep -q "^DEPLOY_SECRET=" .env && \
-            sed -i "s|^DEPLOY_SECRET=.*|DEPLOY_SECRET=DEPLOYSECRET_PLACEHOLDER|" .env || \
-            echo "DEPLOY_SECRET=DEPLOYSECRET_PLACEHOLDER" >> .env
+
+          if [ -n "${DEPLOY_SECRET:-}" ]; then
+            if grep -q "^DEPLOY_SECRET=" .env; then
+              sed -i "s|^DEPLOY_SECRET=.*|DEPLOY_SECRET=${DEPLOY_SECRET}|" .env
+            else
+              echo "DEPLOY_SECRET=${DEPLOY_SECRET}" >> .env
+            fi
+          fi
+
           npm install --legacy-peer-deps 2>&1 | tail -2
-          cd packages/core && npx tsc -p tsconfig.json && echo "core OK"
-          cd /opt/et-secure-auth
-          cd packages/ui && ./node_modules/.bin/vite build 2>&1 | tail -3 && echo "ui OK"
-          cd /opt/et-secure-auth
-          cd packages/console && ./node_modules/.bin/vite build 2>&1 | tail -3 && echo "console OK"
-          cd /opt/et-secure-auth
-          systemctl daemon-reload && systemctl restart secureauth-core
+          (cd packages/core    && npx --yes tsc -p tsconfig.json) && echo "core OK"
+          (cd packages/ui      && npx --yes vite build 2>&1 | tail -3) && echo "ui OK"
+          (cd packages/console && npx --yes vite build 2>&1 | tail -3) && echo "console OK"
+
+          NODE_ENV=production systemctl restart secureauth-core
           sleep 5
-          curl -sf http://localhost:3001/health && echo " healthy"
+          curl -sf http://127.0.0.1:3001/health && echo " healthy"
           SCRIPT
 
-          # Substitute real values
-          sed -i "s|GHTOKEN_PLACEHOLDER|${GH_TOKEN}|g" /tmp/vps_deploy.sh
-          sed -i "s|DEPLOYSECRET_PLACEHOLDER|${DEPLOY_SECRET}|g" /tmp/vps_deploy.sh
           chmod +x /tmp/vps_deploy.sh
 
       - name: Try SSH deploy on primary VPS
@@ -52,13 +61,16 @@ jobs:
         continue-on-error: true
         env:
           VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
+          DEPLOY_SECRET: ${{ secrets.VPS_DEPLOY_SECRET }}
         run: |
           sshpass -p "${VPS_PASS}" ssh \
             -o StrictHostKeyChecking=no \
             -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=20 \
             -o PreferredAuthentications=password \
-            reeha@100.124.118.90 'sudo bash -s' < /tmp/vps_deploy.sh
+            reeha@100.124.118.90 \
+            "sudo env GH_TOKEN='${GH_TOKEN}' DEPLOY_SECRET='${DEPLOY_SECRET}' bash -s" < /tmp/vps_deploy.sh
 
       - name: Try SSH deploy on alternate VPS IP
         id: ssh2
@@ -66,13 +78,16 @@ jobs:
         continue-on-error: true
         env:
           VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
+          DEPLOY_SECRET: ${{ secrets.VPS_DEPLOY_SECRET }}
         run: |
           sshpass -p "${VPS_PASS}" ssh \
             -o StrictHostKeyChecking=no \
             -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=20 \
             -o PreferredAuthentications=password \
-            reeha@100.117.28.114 'sudo bash -s' < /tmp/vps_deploy.sh
+            reeha@100.117.28.114 \
+            "sudo env GH_TOKEN='${GH_TOKEN}' DEPLOY_SECRET='${DEPLOY_SECRET}' bash -s" < /tmp/vps_deploy.sh
 
       - name: HTTP self-deploy fallback
         if: steps.ssh1.outcome == 'failure' && steps.ssh2.outcome == 'failure'
@@ -80,18 +95,21 @@ jobs:
           DEPLOY_SECRET: ${{ secrets.VPS_DEPLOY_SECRET }}
           GH_TOKEN: ${{ secrets.GH_CLONE_TOKEN }}
         run: |
-          echo "SSH unreachable — using HTTP self-deploy trigger..."
+          echo "SSH unreachable - using HTTP self-deploy trigger..."
           curl -sf --max-time 30 \
             -X POST "http://100.124.118.90:3001/api/admin/deploy/trigger" \
             -H "Content-Type: application/json" \
-            -H "X-Deploy-Secret: ${DEPLOY_SECRET}" -H "X-Deploy-Secret-Alt: ${VPS_PASS}" \
+            -H "X-Deploy-Secret: ${DEPLOY_SECRET}" \
             -d "{\"ghToken\":\"${GH_TOKEN}\"}" \
             && echo "HTTP deploy triggered" \
-            || echo "HTTP deploy also unavailable — VPS may be restarting"
+            || echo "HTTP deploy also unavailable - VPS may be restarting"
 
-      - name: Health check
+      - name: Health check over SSH
+        if: steps.ssh1.outcome == 'success' || steps.ssh2.outcome == 'success'
+        env:
+          VPS_PASS: ${{ secrets.VPS_SSH_PASSWORD }}
         run: |
-          sleep 20
-          curl -sf --max-time 10 "http://100.124.118.90:3001/health" \
-            && echo "VPS healthy" \
-            || echo "VPS unreachable — may be rebuilding"
+          sshpass -p "${VPS_PASS}" ssh \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 \
+            -o PreferredAuthentications=password \
+            reeha@100.124.118.90 'curl -sf http://127.0.0.1:3001/health'

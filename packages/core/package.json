@@ -1,7 +1,7 @@
 {
   "name": "@secure-auth/core",
-  "version": "1.0.0",
-  "description": "SecureAuth core service — OIDC provider, Management API, Experience API",
+  "version": "1.1.0",
+  "description": "SecureAuth core service \u2014 OIDC provider, Management API, Experience API",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {

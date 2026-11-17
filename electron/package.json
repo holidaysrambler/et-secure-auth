@@ -1,7 +1,7 @@
 {
   "name": "engineerstech-secureauth-desktop",
-  "version": "1.0.0",
-  "description": "SecureAuth Desktop — MFA/2FA Identity Platform",
+  "version": "1.1.0",
+  "description": "SecureAuth Desktop \u2014 MFA/2FA Identity Platform",
   "main": "dist/main.js",
   "private": true,
   "scripts": {
@@ -21,7 +21,8 @@
     "productName": "SecureAuth",
     "copyright": "engineersTech",
     "directories": {
-      "output": "../dist-electron"
+      "output": "../dist-electron",
+      "buildResources": "assets"
     },
     "files": [
       "dist/**/*",
@@ -54,6 +55,13 @@
       {
         "from": "../.env.example",
         "to": ".env.example"
+      },
+      {
+        "from": "service",
+        "to": "service",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
@@ -65,16 +73,22 @@
           ]
         }
       ],
-      "requestedExecutionLevel": "asInvoker",
-      "certificateFile": "./cert.pfx",
-      "certificatePassword": "secureauth-selfsigned"
+      "requestedExecutionLevel": "requireAdministrator",
+      "icon": "assets/icon.png",
+      "artifactName": "SecureAuth-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "SecureAuth"
+      "shortcutName": "SecureAuth",
+      "perMachine": true,
+      "allowElevation": true,
+      "include": "installer/service.nsh",
+      "artifactName": "SecureAuth-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "uninstallDisplayName": "SecureAuth ${version}"
     },
     "mac": {
       "target": "dmg",

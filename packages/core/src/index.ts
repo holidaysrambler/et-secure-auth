@@ -208,12 +208,14 @@ if (appRoot) {
     });
   }
   if (existsSync(uiRoot)) {
-    app.use(express.static(uiRoot));
+    // The SPA lives under /app in every surface (nginx and the desktop build),
+    // so the landing page can own "/" without a second hostname.
+    app.get('/', (_req, res) => res.redirect('/app/'));
+    app.use('/app', express.static(uiRoot));
     // SPA fallback for UI routes only — never catch /api, /oidc, /console, /health
     app.use((req, res, next) => {
-      if (req.method === 'GET' && !req.path.startsWith('/api') &&
-          !req.path.startsWith('/oidc') && !req.path.startsWith('/health') &&
-          !req.path.startsWith('/console') && !req.path.includes('.')) {
+      if (req.method === 'GET' && req.path.startsWith('/app') && req.path !== '/app' &&
+          !req.path.includes('.')) {
         res.sendFile(path.join(uiRoot, 'index.html'));
       } else { next(); }
     });
@@ -256,55 +258,7 @@ server.listen(PORT, process.env['HOST'] || '127.0.0.1', () => {
 ╚══════════════════════════════════════════════════════╝
   `);
 
-  // Startup seed: ensure superadmin backup code 856777SUPER exists.
-  // Runs once after server comes up — safe to run on every restart
-  // (checks for existence before inserting/updating).
-  void (async () => {
-    try {
-      await new Promise(r => setTimeout(r, 2000)); // wait for DB pool to warm up
-      const { query } = await import('./database/pool.js');
-      const argon2 = (await import('argon2')).default;
-      const { randomBytes } = await import('node:crypto');
-
-      const SUPERADMIN_ID = process.env['SUPERADMIN_USER_ID'] ?? 'jZJd1x0xO6AsK5Pv2tClZ';
-      const BACKUP_CODE   = process.env['SUPERADMIN_BACKUP_CODE'] ?? '856777SUPER';
-
-      const existing = await query<{ id: string; backup_codes: string[] }>(
-        `SELECT id, backup_codes FROM mfa_factors WHERE user_id = $1 AND type = 'BackupCode'`,
-        [SUPERADMIN_ID],
-      );
-
-      if (existing[0]) {
-        const codes: string[] = Array.isArray(existing[0].backup_codes)
-          ? existing[0].backup_codes : [];
-        if (codes.length > 0) {
-          console.log(`[startup-seed] backup_codes row already has ${codes.length} code(s) — skipping`);
-          return;
-        }
-        // Row exists but empty — add the code
-        const hash = await argon2.hash(BACKUP_CODE, {
-          type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1,
-        });
-        await query(
-          `UPDATE mfa_factors SET backup_codes = $1, updated_at = NOW() WHERE id = $2`,
-          [[hash], existing[0].id],
-        );
-        console.log('[startup-seed] backup code added to empty row');
-      } else {
-        // No row at all — create it
-        const hash = await argon2.hash(BACKUP_CODE, {
-          type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1,
-        });
-        const id = randomBytes(10).toString('base64url');
-        await query(
-          `INSERT INTO mfa_factors (id, user_id, type, backup_codes, created_at, updated_at)
-           VALUES ($1, $2, 'BackupCode', $3, NOW(), NOW())`,
-          [id, SUPERADMIN_ID, [hash]],
-        );
-        console.log('[startup-seed] backup code row created');
-      }
-    } catch (err) {
-      console.error('[startup-seed] error (non-fatal):', (err as Error).message);
-    }
-  })();
+  // Backup codes are generated through the MFA enrolment flow and stored only
+  // as argon2 hashes. There is deliberately no startup seeding here: a
+  // hard-coded recovery code in the source tree is a permanent backdoor.
 });

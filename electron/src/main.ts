@@ -228,6 +228,18 @@ ipcMain.handle('offline-get-token', async (_event, deviceId: string) => {
 });
 
 // ── Core server ───────────────────────────────────────────────
+/** True when the SecureAuthCore service (or another core) already answers. */
+function coreIsRunning(timeoutMs = 1500): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const req = http.get('http://127.0.0.1:3001/health', (res) => {
+      resolve(res.statusCode === 200);
+      res.resume();
+    });
+    req.on('error', () => resolve(false));
+    req.setTimeout(timeoutMs, () => { req.destroy(); resolve(false); });
+  });
+}
+
 function startCoreServer(): Promise<void> {
   return new Promise((resolve, reject) => {
     const nodeExe = process.execPath;
@@ -237,6 +249,9 @@ function startCoreServer(): Promise<void> {
 
     const env = {
       ...process.env,
+      // process.execPath is electron.exe in a packaged build; without this flag
+      // spawning it with a .js entry opens a second Electron instance.
+      ELECTRON_RUN_AS_NODE: '1',
       NODE_ENV: isDev ? 'development' : 'production',
       PORT: '3001',
       DATABASE_URL:              process.env['DATABASE_URL'] ?? loadEnvValue('DATABASE_URL'),
@@ -290,7 +305,7 @@ function createMainWindow(): void {
     },
     show: false,
   });
-  mainWindow.loadURL('http://localhost:3001/sign-in');
+  mainWindow.loadURL('http://localhost:3001/app/sign-in');
   mainWindow.once('ready-to-show', () => mainWindow?.show());
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.setMenu(null);
@@ -355,7 +370,11 @@ app.on('ready', async () => {
   });
   splash.loadURL(`data:text/html,<html><body style="margin:0;background:linear-gradient(135deg,#1c1c1e 0%,#0a0a0b 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;color:#fff;border-radius:16px;-webkit-backdrop-filter:blur(20px)"><div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#6139F5,#3b1fc8);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(97,57,245,.5);margin-bottom:14px"><svg width=24 height=24 viewBox='0 0 20 20' fill=none stroke=white stroke-width=2 stroke-linecap=round><path d='M10 2L4 5v5c0 3.5 2.5 6.3 6 7 3.5-.7 6-3.5 6-7V5l-6-3z'/><path d='M7 10l2 2 4-4'/></svg></div><div style="font-size:20px;font-weight:700;letter-spacing:-.02em">SecureAuth</div><div style="font-size:12px;color:#8e8e93;margin-top:6px">Starting services…</div></body></html>`);
 
-  try { await startCoreServer(); } catch (err) { console.error('Core failed:', err); }
+  if (await coreIsRunning()) {
+    console.log('[core] using the running SecureAuthCore service');
+  } else {
+    try { await startCoreServer(); } catch (err) { console.error('Core failed:', err); }
+  }
   splash.close();
   createMainWindow();
 });

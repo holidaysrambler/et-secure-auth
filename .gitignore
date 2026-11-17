@@ -29,3 +29,10 @@ Thumbs.db
 
 # Docker volumes
 pgdata/
+
+# Code-signing material — generated on the build host, never committed
+*.pfx
+*.p12
+*.jks
+*.keystore
+electron/cert.pfx
