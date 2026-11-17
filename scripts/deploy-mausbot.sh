@@ -47,6 +47,19 @@ sudo cp infra/nginx/secureauth.conf /etc/nginx/sites-available/secureauth
 sudo nginx -t
 sudo nginx -s reload
 
+echo "==> Point every bot at urai-router (openaiCompat / auto)"
+# Persisted in OMB_DATA_DIR/bots.json; re-applied so a fresh data dir also uses
+# urai-router for AI tokens instead of the default "kiro" engine.
+if [ -f "$OMB_DATA/bots.json" ]; then
+  BOT_IDS=$(python3 -c "import json;print(' '.join(b['id'] for b in json.load(open('$OMB_DATA/bots.json'))))")
+  for bid in $BOT_IDS; do
+    curl -fsS -X PATCH "https://daddyai.online/api/bots/$bid" \
+      -H "Content-Type: application/json" \
+      -d '{"modelSelection":{"instanceId":"openaiCompat","model":"auto"}}' >/dev/null \
+      && echo "  bot $bid -> openaiCompat/auto"
+  done
+fi
+
 echo "==> Verifying"
 sleep 2
 curl -fsS https://daddyai.online/api/auth/session
