@@ -203,6 +203,13 @@ const config: Configuration = {
 
 export const oidcProvider = new Provider(ISSUER, config);
 
+// Behind the TLS-terminating proxy, oidc-provider builds its endpoint URLs from
+// the request origin (ctx.href). Without this, discovery advertises http://
+// endpoints and clients refuse to use them.
+if (process.env['TRUST_PROXY_HEADER'] === '1') {
+  oidcProvider.proxy = true;
+}
+
 // Add the oidc_grants table migration (append to migrations.sql separately)
 // CREATE TABLE oidc_grants (
 //   id         TEXT         PRIMARY KEY,
