@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { fileURLToPath } from 'node:url';
 
 // The web build is hosted under /app/ (landing page owns the domain root).
 // The Capacitor build loads the same bundle from the WebView root, so it sets
@@ -10,6 +11,15 @@ const capacitorBuild = process.env['CAPACITOR_BUILD'] === '1';
 
 export default defineConfig({
   base,
+  resolve: capacitorBuild
+    ? {
+        alias: {
+          'virtual:pwa-register': fileURLToPath(
+            new URL('./src/lib/pwaRegisterStub.ts', import.meta.url),
+          ),
+        },
+      }
+    : undefined,
   plugins: [
     react(),
     ...(capacitorBuild ? [] : [
