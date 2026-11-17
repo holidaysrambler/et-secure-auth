@@ -236,7 +236,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 const server = createServer(app);
 attachWebSocketServer(server);
 
-server.listen(PORT, () => {
+server.listen(PORT, process.env['HOST'] || '127.0.0.1', () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║           SecureAuth — Core Service v1.0.0           ║
