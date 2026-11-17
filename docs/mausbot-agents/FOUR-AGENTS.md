@@ -36,3 +36,12 @@ permissions, or accounts were cloned. All bots use the OpenAI-compatible engine
 - Health keeps URAI format, Rimi identity, medical safety; no EngineersTech assets by default.
 - The unresolved EngineersTech e-commerce v5-revision-vs-separate-video scope gate
   is retained in the video agents' instructions.
+
+
+## Work Checker agent (5th agent)
+- ID: `c3e6e9a1-5380-42db-be0c-49ff255e11e3`
+- Tracks Meta Ad Business, Health Urai v, and video gen (both original Cue IDs
+  and real MausBot IDs are in its instructions).
+- Pushes the three agents repeatedly at sensible intervals with QA intact;
+  reports status to the user in Bengali (বাংলা).
+- Created via `scripts/create-work-checker.py`.
