@@ -14,9 +14,15 @@ import {
   type ConnectionStatus, type OfflineAuthMethod,
 } from '../lib/connection.js';
 import { setAdminToken } from '../lib/secureStore.js';
+import { destinationFor, type Role } from '../lib/routing.js';
 import {
   IconShieldCheck, IconClipboard, IconSettings, IconRefresh, IconWifi, IconWifiOff, IconAlertTriangle,
 } from '../lib/icons.js';
+
+function goOffline(role: Role, navigate: (to: string) => void) {
+  localStorage.setItem('sa_roles', JSON.stringify([role]));
+  navigate(destinationFor(role));
+}
 
 export function SignInPage() {
   const navigate = useNavigate();
@@ -182,7 +188,7 @@ export function SignInPage() {
         // Store offline session
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'biometric');
-        navigate('/dashboard');
+        goOffline(userRole, navigate);
       } else if (methodId === 'totp') {
         if (!offlineCode || offlineCode.length !== 6) {
           setError('Enter the 6-digit TOTP code.'); return;
@@ -190,12 +196,12 @@ export function SignInPage() {
         await addOfflineAuditEntry('OfflineAuth.TOTP', { code: offlineCode.replace(/\s/g, '') });
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'totp');
-        navigate('/dashboard');
+        goOffline(userRole, navigate);
       } else if (methodId === 'usb_key') {
         await addOfflineAuditEntry('OfflineAuth.USB', {});
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'usb_key');
-        navigate('/dashboard');
+        goOffline(userRole, navigate);
       } else if (methodId === 'backup_code') {
         if (!offlineCode) { setError('Enter your backup code.'); return; }
 
@@ -222,7 +228,7 @@ export function SignInPage() {
               localStorage.setItem('sa_offline_mode', 'false');
               localStorage.setItem('sa_offline_auth_method', 'backup_code');
               if (data.userId) localStorage.setItem('sa_offline_user_id', data.userId);
-              navigate('/dashboard');
+              goOffline(userRole, navigate);
               return;
             }
             setError('Invalid backup code.');
@@ -250,7 +256,7 @@ export function SignInPage() {
         await addOfflineAuditEntry('OfflineAuth.BackupCode.Offline', { role: userRole });
         localStorage.setItem('sa_offline_mode', 'true');
         localStorage.setItem('sa_offline_auth_method', 'backup_code');
-        navigate('/dashboard');
+        goOffline(userRole, navigate);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Offline auth failed.');

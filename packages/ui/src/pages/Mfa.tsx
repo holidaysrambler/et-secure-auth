@@ -16,6 +16,7 @@ import {
 import {
   checkServerStatus, getServerConfig, authHeaders, apiUrl,
 } from '../lib/connection.js';
+import { roleFrom, destinationFor, isExplicitRedirect } from '../lib/routing.js';
 
 type MfaMethod = 'choose' | 'totp' | 'webauthn' | 'biometric' | 'email_otp' | 'sms_otp' | 'backup';
 
@@ -28,13 +29,22 @@ const nativePlatform: string = typeof (globalThis as unknown as { Capacitor?: { 
   : 'web';
 
 async function completeMfa(interactionUid: string, redirectUri: string) {
-  await fetch(apiUrl('/api/experience/sign-in/consent'), {
+  const res = await fetch(apiUrl('/api/experience/sign-in/consent'), {
     method: 'POST',
     headers: authHeaders(),
     credentials: 'include',
     body: JSON.stringify({ interactionUid }),
   });
-  window.location.href = redirectUri || '/';
+  let roles: string[] = [];
+  try {
+    const data = await res.json() as { role_names?: string[] };
+    roles = data.role_names ?? [];
+  } catch { /* older backend without roles — fall back to user dashboard */ }
+  if (roles.length) localStorage.setItem('sa_roles', JSON.stringify(roles));
+  const destination = isExplicitRedirect(redirectUri)
+    ? redirectUri
+    : destinationFor(roleFrom(roles));
+  window.location.href = destination;
 }
 
 export function MfaPage() {

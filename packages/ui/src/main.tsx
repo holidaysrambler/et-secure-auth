@@ -9,6 +9,7 @@ import { MfaEnrollPage } from './pages/MfaEnroll.js';
 import { OnboardingPage } from './pages/Onboarding.js';
 import { ForgotPasswordPage } from './pages/ForgotPassword.js';
 import { DeviceApprovalPage } from './pages/DeviceApproval.js';
+import { DashboardPage } from './pages/Dashboard.js';
 import { initTheme } from './lib/theme.js';
 import { startStatusMonitoring } from './lib/connection.js';
 import { hydrateSecureStorage } from './lib/secureStore.js';
@@ -39,6 +40,9 @@ async function boot(): Promise<void> {
           <Route path="/onboarding"     element={<OnboardingPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/device-approval" element={<DeviceApprovalPage />} />
+          <Route path="/dashboard"       element={<DashboardPage />} />
+          <Route path="/admin"           element={<DashboardPage />} />
+          <Route path="/superadmin"      element={<DashboardPage />} />
           <Route path="*"                element={<Navigate to="/sign-in" replace />} />
         </Routes>
       </BrowserRouter>

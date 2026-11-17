@@ -303,6 +303,13 @@ router.post('/consent', async (req: Request, res: Response) => {
     [session.user_id],
   );
 
+  // Return the signed-in user's roles so the UI can route to the right
+  // surface (user dashboard / admin / superadmin) after MFA.
+  const roleRows = await query<{ role_names: string[] | null }>(
+    `SELECT role_names FROM users WHERE id = $1`, [session.user_id],
+  );
+  const roleNames = roleRows[0]?.role_names ?? [];
+
   await writeLog({
     key: 'Interaction.SignIn.Submit',
     payload: { verifiedFactors: session.verified_factors },
@@ -312,7 +319,7 @@ router.post('/consent', async (req: Request, res: Response) => {
     result: 'Success',
   });
 
-  res.json({ status: 'completed', userId: session.user_id });
+  res.json({ status: 'completed', userId: session.user_id, role_names: roleNames });
 });
 
 // ── 4. Session Status ─────────────────────────────────────────
