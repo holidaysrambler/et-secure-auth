@@ -10,6 +10,9 @@ import { OnboardingPage } from './pages/Onboarding.js';
 import { ForgotPasswordPage } from './pages/ForgotPassword.js';
 import { DeviceApprovalPage } from './pages/DeviceApproval.js';
 import { DashboardPage } from './pages/Dashboard.js';
+import { AuthPage, ClaimPage } from './pages/Auth.js';
+import { UnlockPage } from './pages/UnlockPage.js';
+import { SetupGate } from './components/SetupGate.js';
 import { initTheme } from './lib/theme.js';
 import { startStatusMonitoring } from './lib/connection.js';
 import { hydrateSecureStorage } from './lib/secureStore.js';
@@ -32,9 +35,13 @@ async function boot(): Promise<void> {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <BrowserRouter basename={import.meta.env.VITE_ROUTER_BASE ?? '/app'}>
+        <SetupGate>
         <Routes>
           <Route path="/sign-in"         element={<SignInPage />} />
           <Route path="/sign-up"         element={<SignUpPage />} />
+          <Route path="/auth"            element={<AuthPage />} />
+          <Route path="/auth/claim"      element={<ClaimPage />} />
+          <Route path="/unlock"          element={<UnlockPage />} />
           <Route path="/mfa"             element={<MfaPage />} />
           <Route path="/mfa/enroll"      element={<MfaEnrollPage />} />
           <Route path="/onboarding"     element={<OnboardingPage />} />
@@ -45,6 +52,7 @@ async function boot(): Promise<void> {
           <Route path="/superadmin"      element={<DashboardPage />} />
           <Route path="*"                element={<Navigate to="/sign-in" replace />} />
         </Routes>
+        </SetupGate>
       </BrowserRouter>
     </React.StrictMode>,
   );

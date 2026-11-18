@@ -91,6 +91,66 @@ else:
             print("WARN: onCreate super call not found — not modified")
 PY
 
+echo "==> First-run device setup token (native)"
+python3 - <<'PY'
+import glob, pathlib
+matches = glob.glob("android/app/src/main/java/**/MainActivity.*", recursive=True)
+if not matches:
+    print("WARN: MainActivity not found — skipping setup token injection")
+else:
+    p = pathlib.Path(matches[0])
+    s = p.read_text()
+    if "secureauth_setup_token" in s:
+        print("setup token injection already present")
+    else:
+        java = '''    try {
+      android.content.SharedPreferences sp = getSharedPreferences("secureauth_setup", MODE_PRIVATE);
+      String st = sp.getString("token", null);
+      if (st == null) {
+        byte[] b = new byte[32]; new java.security.SecureRandom().nextBytes(b);
+        st = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+        sp.edit().putString("token", st).apply();
+        android.content.Intent it = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+          android.net.Uri.parse("https://secureauth.daddyai.online/app/auth?setup=" + st));
+        it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(it);
+      }
+      try { getBridge().getWebView().evaluateJavascript(
+        "localStorage.setItem('secureauth_setup_token','" + st + "')", null); } catch (Exception ignore) {}
+    } catch (Exception ignore) {}
+'''
+        kotlin = '''    try {
+      val sp = getSharedPreferences("secureauth_setup", MODE_PRIVATE)
+      var st = sp.getString("token", null)
+      if (st == null) {
+        val b = ByteArray(32); java.security.SecureRandom().nextBytes(b)
+        st = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        sp.edit().putString("token", st).apply()
+        val it = android.content.Intent(android.content.Intent.ACTION_VIEW,
+          android.net.Uri.parse("https://secureauth.daddyai.online/app/auth?setup=" + st))
+        it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(it)
+      }
+      try { getBridge().getWebView().evaluateJavascript(
+        "localStorage.setItem('secureauth_setup_token','" + st + "')", null) } catch (e: Exception) {}
+    } catch (e: Exception) {}
+'''
+        if p.suffix == '.java':
+            marker = "super.onCreate(savedInstanceState);"
+            snippet = java
+        else:
+            marker = "super.onCreate(savedInstanceState)"
+            snippet = kotlin
+        if marker not in s:
+            print("WARN: onCreate marker not found — skipping setup token injection")
+        else:
+            s = s.replace(marker, marker + "\n" + snippet, 1)
+            p.write_text(s)
+            print("setup token injection added to", p)
+PY
+
+python3 /opt/et-secure-auth/scripts/embed-offline-key.py
+
 echo "==> minSdkVersion 26"
 sed -i 's/minSdkVersion = .*/minSdkVersion = 26/' android/variables.gradle
 grep -n "minSdkVersion" android/variables.gradle

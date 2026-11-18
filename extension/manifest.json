@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "SecureAuth — engineersTech",
-  "version": "1.0.0",
+  "name": "SecureAuth \u2014 engineersTech",
+  "version": "1.2.0",
   "description": "engineersTech SecureAuth MFA/2FA browser extension. Manage authentication, approve device access, and view audit logs.",
   "icons": {
     "16": "assets/icon-16.png",

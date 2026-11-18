@@ -14,7 +14,8 @@ import {
   type ConnectionStatus, type OfflineAuthMethod,
 } from '../lib/connection.js';
 import { setAdminToken } from '../lib/secureStore.js';
-import { destinationFor, type Role } from '../lib/routing.js';
+import { getDeviceId, needsUnlock } from '../lib/lock.js';
+import { destinationFor, isExplicitRedirect, roleFrom, appHref, type Role } from '../lib/routing.js';
 import {
   IconShieldCheck, IconClipboard, IconSettings, IconRefresh, IconWifi, IconWifiOff, IconAlertTriangle,
 } from '../lib/icons.js';
@@ -103,6 +104,30 @@ export function SignInPage() {
         return;
       }
 
+      // Every wake / sleep / restart requires a fresh remote unlock approval.
+      if (needsUnlock()) {
+        try {
+          const unlockRes = await fetch(`${config.baseUrl}/api/experience/unlock/request`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              interactionUid,
+              deviceId: getDeviceId(),
+              deviceLabel: navigator.userAgent.slice(0, 128),
+            }),
+          });
+          if (unlockRes.ok) {
+            const u = await unlockRes.json() as { requestId?: string };
+            if (u.requestId) {
+              navigate(`/unlock?requestId=${encodeURIComponent(u.requestId)}` +
+                       `&interaction_uid=${encodeURIComponent(interactionUid)}`);
+              return;
+            }
+          }
+        } catch { /* offline: only a locally-verifiable offline code can clear the lock */ }
+      }
+
       // Device Authorization Gate — installed device blocked until admin/superadmin approval
       if (passData.status === 'device_authorization_required' && passData.deviceAuthorization) {
         const da = passData.deviceAuthorization;
@@ -127,7 +152,7 @@ export function SignInPage() {
         credentials: 'include',
         body: JSON.stringify({ interactionUid }),
       });
-      const consentData = await consentRes.json() as { status?: string; error?: string; enrolledFactors?: string[] };
+      const consentData = await consentRes.json() as { status?: string; error?: string; enrolledFactors?: string[]; role_names?: string[] };
 
       if (!consentRes.ok) {
         if (consentData.error === 'mfa_required') {
@@ -138,8 +163,17 @@ export function SignInPage() {
         throw new Error(consentData.error ?? 'Failed to complete sign-in.');
       }
 
+      // Persist server-provided roles so the destination workspace keeps the
+      // correct role. The no-MFA path used to drop every user on the marketing
+      // landing page instead of their role workspace.
+      const roles = consentData.role_names ?? [];
+      if (roles.length) localStorage.setItem('sa_roles', JSON.stringify(roles));
+      const requestedRedirect = params.get('redirect_uri') ?? '/';
+      const destination = isExplicitRedirect(requestedRedirect)
+        ? requestedRedirect
+        : destinationFor(roleFrom(roles));
       await addOfflineAuditEntry('SignIn.Online.Success', { identifier });
-      window.location.href = params.get('redirect_uri') ?? '/';
+      window.location.href = appHref(destination);
     } catch (err) {
       if (err instanceof TypeError) {
         setStatus('offline');

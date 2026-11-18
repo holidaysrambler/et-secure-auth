@@ -1,6 +1,6 @@
 {
   "name": "engineerstech-secureauth",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "engineersTech SecureAuth \u2014 Custom MFA/2FA platform inspired by Logto. OIDC + RBAC + multi-tenant + multi-device.",
   "private": true,
   "workspaces": [

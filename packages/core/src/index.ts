@@ -34,6 +34,8 @@ import { auditLogRouter } from './routes/auditLog.js';
 import { signInRouter } from './routes/signIn.js';
 import { mfaRouter } from './routes/mfa.js';
 import { adminAuthRouter } from './routes/adminAuth.js';
+import { invitesRouter, inviteExperienceRouter } from './routes/invites.js';
+import { unlockRouter } from './routes/unlock.js';
 import { signingKeysRouter } from './routes/signingKeys.js';
 import { settingsRouter } from './routes/settings.js';
 import { sessionsRouter } from './routes/sessions.js';
@@ -178,6 +180,7 @@ app.use('/api/audit',          auditLogRouter);
 // burstLimiter above.
 app.use('/api/signing-keys',   signingKeysRouter);
 app.use('/api/admin/auth',     strictAuthLimiter(), bruteForceProtection(), adminAuthRouter);
+app.use('/api/admin',          invitesRouter);
 app.use('/api/settings',       settingsRouter);
 app.use('/api/sessions',       sessionsRouter);
 app.use('/api/admin/deploy',   deployRouter);
@@ -188,6 +191,8 @@ app.use('/api/integrations/isms', ismsRouter);
 // ── Experience API ────────────────────────────────────────────
 app.use('/api/experience/sign-in', strictAuthLimiter(), bruteForceProtection(), signInRouter);
 app.use('/api/experience/mfa',     strictAuthLimiter(), bruteForceProtection(), mfaRouter);
+app.use('/api/experience',         inviteExperienceRouter);
+app.use('/api/experience/unlock',  unlockRouter);
 
 // In the desktop build the API also serves the two compiled React surfaces.
 // The web deployment continues to use Nginx for these paths.

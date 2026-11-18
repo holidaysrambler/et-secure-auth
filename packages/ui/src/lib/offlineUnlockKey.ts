@@ -1,0 +1,3 @@
+// Generated at build time by scripts/embed-offline-key.py — pinned public key.
+// Public material only; the private half never leaves the core server.
+export const OFFLINE_UNLOCK_PUBLIC_KEY = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA37RYiwoXf91UcCzh5wCk\nWn3TkpqQDyYgwcY+z8xSeT54QcCksZLFzzL1uDm7W30DafqvtrxjdiKBv+Ta2QdO\nW+04AxPDKvx75X4d+JoqOwxVPyaYzZz/Ct21S6WVut9S4figZPNI/YGDWJCmYn3P\nXXLXBwFzfubZ/f3KmUuZb94AbcfRz12dy3j6goedlv92tfkqK3qfSxaOU29AcTOI\n20XF83yRrs6nPU9KDuBJEF3RDG5HWCuLVdx94yyLE6OGrGxbXkPWTv0CFM7gsCtM\nqrK2U/H5JBoqsiVfYYZ2dAnlfCzBhpoen8SKRvTDAQ6keWgjtx1IeNQEl91hl0xp\nawIDAQAB\n-----END PUBLIC KEY-----\n";

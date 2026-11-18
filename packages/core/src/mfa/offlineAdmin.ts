@@ -55,6 +55,8 @@ export interface OfflineAdminTokenPayload {
   authMethod: 'biometric' | 'usb_key' | 'totp';
   scope: string;
   targetUserId?: string;   // when set, this offline session authorizes the target user's device (offline device approval)
+  jti?: string;            // single-use id for offline unlock approval codes
+  deviceFp?: string;       // fingerprint of the device the code may unlock
   iss: string;
   aud: string;
 }
@@ -73,6 +75,8 @@ export async function issueOfflineAdminToken(
     authMethod: payload.authMethod,
     scope: payload.scope ?? 'offline:admin',
     ...(payload.targetUserId ? { targetUserId: payload.targetUserId } : {}),
+    ...(payload.jti ? { jti: payload.jti } : {}),
+    ...(payload.deviceFp ? { deviceFp: payload.deviceFp } : {}),
   })
     .setProtectedHeader({ alg: 'RS256' })
     .setIssuer(OFFLINE_ISSUER)
@@ -169,4 +173,31 @@ export function verifyDeviceAttestation(
   } catch {
     return false;
   }
+}
+
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const OFFLINE_KEY_PATH = process.env['OFFLINE_UNLOCK_KEY_PATH']
+  ?? '/opt/et-secure-auth/keys/offline-unlock.json';
+
+/**
+ * Stable RS256 keypair for offline-approval JWTs. The public half is embedded
+ * in native builds so a locked device can verify an approval locally; the
+ * private half never leaves the server. Persisting it keeps issued codes
+ * verifiable across core restarts.
+ */
+export async function getPersistentOfflineKeyPair(): Promise<OfflineKeyPair> {
+  try {
+    if (existsSync(OFFLINE_KEY_PATH)) {
+      return JSON.parse(readFileSync(OFFLINE_KEY_PATH, 'utf8')) as OfflineKeyPair;
+    }
+  } catch { /* regenerate below */ }
+  const kp = await generateOfflineKeyPair();
+  try {
+    mkdirSync(dirname(OFFLINE_KEY_PATH), { recursive: true, mode: 0o700 });
+    writeFileSync(OFFLINE_KEY_PATH, JSON.stringify(kp), { mode: 0o600 });
+  } catch { /* read-only host: in-memory fallback */ }
+  return kp;
 }

@@ -36,3 +36,19 @@ pgdata/
 *.jks
 *.keystore
 electron/cert.pfx
+
+# Deployment artifacts (local to VPS)
+dist-electron/
+downloads/
+android/
+electron/service/node/
+electron/service/*.exe
+keys/
+*.pfx
+*.jks
+.keystore
+*.credentials
+cert.pfx
+logs/
+package-lock.json
+.env.production

@@ -25,7 +25,7 @@ async function boot(): Promise<void> {
   await hydrateSecureStorage();
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <BrowserRouter>
+      <BrowserRouter basename="/console">
         <Routes>
           <Route path="/login" element={<AdminLoginPage />} />
           <Route element={<Layout />}>

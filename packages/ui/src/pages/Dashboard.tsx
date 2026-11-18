@@ -8,6 +8,13 @@ import { useNavigate } from 'react-router-dom';
 import { AuthCard, PrimaryButton, SecondaryButton, s } from '../components/AuthCard.js';
 import { roleFrom, destinationFor, type Role } from '../lib/routing.js';
 
+const linkBtn: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  padding: '9px 14px', borderRadius: 8, textDecoration: 'none', fontSize: 13,
+  fontWeight: 600, border: '1px solid var(--border, #e5e7eb)',
+  background: 'var(--surface, #fff)', color: 'var(--text, #111827)',
+};
+
 function roleForPath(pathname: string): Role {
   if (pathname.startsWith('/superadmin')) return 'superadmin';
   if (pathname.startsWith('/admin')) return 'admin';
@@ -82,6 +89,20 @@ export function DashboardPage() {
           <PrimaryButton onClick={() => navigate('/mfa/enroll')}>Manage MFA</PrimaryButton>
         )}
         <SecondaryButton onClick={signOut}>Sign out</SecondaryButton>
+      </div>
+      <div style={{ marginTop: 16, borderTop: '1px solid var(--border, #e5e7eb)', paddingTop: 12 }}>
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>Get started</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <a href="/downloads/SecureAuth-Setup.exe" style={linkBtn}>Download for Windows (.exe)</a>
+          <a href="/downloads/SecureAuth.apk" style={linkBtn}>Download for Android (.apk)</a>
+          <a href="/app/" style={linkBtn}>Open the app</a>
+          {canConsole && (
+            <a href="/console/invites" style={linkBtn}>Invite a user</a>
+          )}
+          <a href={canConsole ? '/console/pending-devices' : '/app/device-approval'} style={linkBtn}>
+            {canConsole ? 'Unlock devices' : 'My device approvals'}
+          </a>
+        </div>
       </div>
     </AuthCard>
   );

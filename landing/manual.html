@@ -16,11 +16,12 @@
 
 <main class="manual">
   <h1>Installation &amp; operations manual</h1>
-  <p class="lede">Covers Windows 10/11, Android, the installable PWA, first-run administration and troubleshooting. Version <span id="version">1.1.0</span>.</p>
+  <p class="lede">Covers Windows 10/11, Android, the installable PWA, first-run administration and troubleshooting. Version <span id="version">1.2.0</span>.</p>
 
   <nav class="toc">
     <strong>Contents</strong>
     <ol>
+      <li><a href="#onboarding">Invites, activation &amp; every-unlock approval (1.2.0)</a></li>
       <li><a href="#before">Before you start</a></li>
       <li><a href="#windows">Windows 10 / 11 (required method)</a></li>
       <li><a href="#windows-env">Windows configuration file</a></li>
@@ -33,6 +34,74 @@
       <li><a href="#security">Security notes</a></li>
     </ol>
   </nav>
+
+  <h2 id="onboarding">0. New in 1.2.0 — invites, activation &amp; every-unlock approval</h2>
+  <p>Public self-registration is disabled. Every account is created from an admin-generated invite,
+  every installed app is activated with a device-claim token, and every wake from lock / sleep /
+  restart needs a fresh approval issued by an administrator from a <strong>different device and
+  different network</strong>.</p>
+
+  <h3>0.1 Admin-generated invite sign-up</h3>
+  <ol>
+    <li>Sign in to the <a href="/console/">admin console</a> with a superadmin or admin account.</li>
+    <li>Open <strong>Invites</strong> in the sidebar. Choose the role (<code>user</code>, <code>admin</code>,
+        or <code>superadmin</code> — only a superadmin may issue the last one), an optional email hint,
+        a use limit and a TTL, then click <strong>Generate link</strong>.</li>
+    <li>Copy the one-time URL (<code>https://secureauth.daddyai.online/app/sign-up?invite=…</code>) and
+        share it out-of-band. Only the hash of the token is stored; the link is shown once.</li>
+    <li>The invitee opens the link, sees the assigned role and prefilled email, chooses a password and
+        submits. The token is consumed atomically. A reused, expired or revoked link is rejected.</li>
+  </ol>
+  <p>Self-registering invitees always receive the <code>user</code> role. Blind sign-ups without an
+  invite receive <code>invite_required</code>.</p>
+
+  <h3>0.2 First-run device activation (EXE / APK)</h3>
+  <ol>
+    <li>Install the <a href="/downloads/SecureAuth-Setup.exe">Windows EXE</a> or
+        <a href="/downloads/SecureAuth.apk">Android APK</a> and launch it.</li>
+    <li>On first launch the app generates a random setup token, saves it locally, and opens
+        <code>https://secureauth.daddyai.online/app/auth?setup=…</code> in your browser.</li>
+    <li>Sign in on that page. The token is claimed and bound to your account and device; the app
+        shows <em>Device activated</em> automatically. If the browser did not open, use
+        <strong>Reopen activation page</strong> in the app.</li>
+  </ol>
+
+  <h3>0.3 Every-unlock approval (online)</h3>
+  <ol>
+    <li>After lock, sleep, suspend or an app restart, enter your password as usual.</li>
+    <li>The app opens an unlock request. A superadmin (or an admin, for non-superadmin accounts) sees a
+        real-time notification in the console's <strong>Unlock approvals</strong> page and clicks
+        <strong>Approve &amp; issue code</strong>.</li>
+    <li>Approval is rejected if it comes from the same device fingerprint or the same /24 (IPv4) or /64
+        (IPv6) network as the locked device. Use a second device on a different network.</li>
+    <li>The approver relays the 8-character, single-use code (valid 5 minutes). Entering it in the app
+        unlocks the session. A new request is created on every subsequent lock — there is no bypass.</li>
+  </ol>
+
+  <h3>0.4 Offline approval</h3>
+  <p>While online, a superadmin can pre-issue a small set of signed, single-use offline approval codes
+  (console → Unlock approvals, or the API). Relay one out-of-band (phone / SMS / print). The locked app
+  verifies the RS256 signature locally against a public key pinned into the build, checks the target
+  user, device binding and expiry, and records the code id as used. The use is synced to the server on
+  the next connection. There is deliberately no way for the locked device to mint its own approval.
+  Truly offline unlock therefore requires a pre-issued code; the strict different-device rule still
+  applies at issuance.</p>
+
+  <h3>0.5 RBAC summary</h3>
+  <table>
+    <tr><th>Action</th><th>superadmin</th><th>admin</th><th>user</th></tr>
+    <tr><td>Invite user / admin</td><td>yes</td><td>yes</td><td>no</td></tr>
+    <tr><td>Invite superadmin</td><td>yes</td><td>no</td><td>no</td></tr>
+    <tr><td>Sign up with invite</td><td>yes</td><td>yes</td><td>yes (user role)</td></tr>
+    <tr><td>Approve unlock online / offline</td><td>any</td><td>user/admin only</td><td>no</td></tr>
+    <tr><td>View unlock notifications</td><td>all</td><td>scoped</td><td>no</td></tr>
+  </table>
+  <p>Full details: <code>/opt/et-secure-auth/docs/AUTH-RBAC.md</code>.</p>
+
+  <h3>0.6 Getting help</h3>
+  <p>Check <code>https://secureauth.daddyai.online/health</code>, the console's audit log, and the
+  SecureAuthCore service logs. Downloads and checksums are at
+  <a href="/downloads/">/downloads/</a>.</p>
 
   <h2 id="before">1. Before you start</h2>
   <table>

@@ -10,4 +10,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   offlineGetToken:  (deviceId: string)              => ipcRenderer.invoke('offline-get-token', deviceId),
   openConsole:       ()                              => ipcRenderer.invoke('open-console'),
   getVersion:        ()                              => ipcRenderer.invoke('get-version'),
+  getSetupToken:     ()                              => ipcRenderer.invoke('get-setup-token'),
+  openSetupUrl:      (url: string)                   => ipcRenderer.invoke('open-setup-url', url),
 });

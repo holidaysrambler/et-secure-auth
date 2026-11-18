@@ -77,6 +77,12 @@ PWA_NAME="SecureAuth-PWA-${VERSION}.zip"
 cp "$STAGE/$PWA_NAME" "$STAGE/SecureAuth-PWA.zip"
 echo "pwa: $PWA_NAME"
 
+# ── Chrome extension (unpacked; signed CRX needs a Chrome key) ──
+EXT_NAME="SecureAuth-Extension-${VERSION}.zip"
+( cd "$ROOT/extension" && zip -qr "$STAGE/$EXT_NAME" . )
+cp "$STAGE/$EXT_NAME" "$STAGE/SecureAuth-Extension.zip"
+echo "extension: $EXT_NAME"
+
 # ── Docs ──────────────────────────────────────────────────────
 cp landing/manual.html "$STAGE/INSTALL.html"
 cp landing/styles.css "$STAGE/styles.css"

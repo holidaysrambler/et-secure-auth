@@ -16,7 +16,7 @@ import {
 import {
   checkServerStatus, getServerConfig, authHeaders, apiUrl,
 } from '../lib/connection.js';
-import { roleFrom, destinationFor, isExplicitRedirect } from '../lib/routing.js';
+import { roleFrom, destinationFor, isExplicitRedirect, appHref } from '../lib/routing.js';
 
 type MfaMethod = 'choose' | 'totp' | 'webauthn' | 'biometric' | 'email_otp' | 'sms_otp' | 'backup';
 
@@ -44,7 +44,9 @@ async function completeMfa(interactionUid: string, redirectUri: string) {
   const destination = isExplicitRedirect(redirectUri)
     ? redirectUri
     : destinationFor(roleFrom(roles));
-  window.location.href = destination;
+  // Full-page navigation must include the router basename (/app); a bare
+  // "/admin" is fetched from the static host and 404s.
+  window.location.href = appHref(destination);
 }
 
 export function MfaPage() {

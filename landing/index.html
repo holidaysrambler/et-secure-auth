@@ -13,6 +13,7 @@
 <header class="nav">
   <a class="brand" href="/"><span class="mark">S</span> SecureAuth</a>
   <nav>
+    <a href="#onboarding">Get started</a>
     <a href="#downloads">Downloads</a>
     <a href="#install">Install</a>
     <a href="/manual.html">Manual</a>
@@ -23,7 +24,7 @@
 <main>
   <section class="hero">
     <div>
-      <p class="eyebrow">engineersTech · v<span id="version">1.1.0</span></p>
+      <p class="eyebrow">engineersTech · v<span id="version">1.2.0</span></p>
       <h1>Identity, MFA and admin control<br /><span class="grad">in one self-hosted stack.</span></h1>
       <p class="lede">
         SecureAuth is an OIDC provider with TOTP, WebAuthn, backup codes, instant
@@ -44,6 +45,25 @@
       <div class="mock-btn">Continue</div>
       <div class="mock-note">MFA · TOTP / WebAuthn / backup code</div>
     </div>
+  </section>
+
+  <section id="onboarding" class="onboarding">
+    <div class="section-head"><h2>Get started in three steps</h2>
+      <p>Invite-only accounts, one-time device activation, and approval on every unlock.</p></div>
+    <div class="grid">
+      <article class="card"><h3>1 · Install</h3><p>Download the signed
+        <a href="/downloads/SecureAuth-Setup.exe">Windows EXE</a> or
+        <a href="/downloads/SecureAuth.apk">Android APK</a>, or use the
+        <a href="/app/">hosted PWA</a>.</p></article>
+      <article class="card"><h3>2 · Activate</h3><p>First launch opens a device-claim link. Sign in to bind
+        the install to your account. Invited users sign up through the admin's one-time
+        <code>/app/sign-up?invite=…</code> link.</p></article>
+      <article class="card"><h3>3 · Unlock</h3><p>Every wake, sleep or restart needs a fresh code approved
+        by a superadmin from a different device and network. Offline pre-issued codes are supported.</p></article>
+    </div>
+    <p class="hint">Admins: manage invites and unlock approvals in the
+      <a href="/console/">admin console</a>. Full walkthrough: <a href="/manual.html#onboarding">manual</a>.
+      Browser extension (unpacked): <a href="/downloads/SecureAuth-Extension.zip">download ZIP</a>.</p>
   </section>
 
   <section class="grid">

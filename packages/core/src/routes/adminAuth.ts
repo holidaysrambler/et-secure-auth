@@ -17,7 +17,7 @@ import nodemailer from 'nodemailer';
 import { query, withTransaction } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
 import { verifyPassword } from '../utils/password.js';
-import { issueOfflineAdminToken, generateOfflineKeyPair, type OfflineKeyPair } from '../mfa/offlineAdmin.js';
+import { issueOfflineAdminToken, getPersistentOfflineKeyPair, type OfflineKeyPair } from '../mfa/offlineAdmin.js';
 
 const router = Router();
 const SESSION_MINUTES       = 60;   // 1 hour session
@@ -27,7 +27,7 @@ const OTP_MAX_ATTEMPTS      = 5;
 // In-memory offline keypair (persist to disk/keychain in production)
 let _offlineKP: OfflineKeyPair | null = null;
 async function getOfflineKP(): Promise<OfflineKeyPair> {
-  if (!_offlineKP) _offlineKP = await generateOfflineKeyPair();
+  if (!_offlineKP) _offlineKP = await getPersistentOfflineKeyPair();
   return _offlineKP;
 }
 
@@ -120,9 +120,9 @@ async function lookupAdminUser(
 async function createSession(deviceId: string, userId: string): Promise<string> {
   const token = issueToken();
   await query(
-    `INSERT INTO admin_sessions (id, token_hash, device_hash, expires_at)
-     VALUES ($1, $2, $3, NOW() + INTERVAL '${SESSION_MINUTES} minutes')`,
-    [generateId(), digest(token), deviceHash(deviceId)],
+    `INSERT INTO admin_sessions (id, token_hash, device_hash, user_id, expires_at)
+     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '${SESSION_MINUTES} minutes')`,
+    [generateId(), digest(token), deviceHash(deviceId), userId],
   );
   // Update last seen on user
   if (userId !== 'env-admin') {
@@ -244,9 +244,9 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     );
     const sessionToken = issueToken();
     await client.query(
-      `INSERT INTO admin_sessions (id, token_hash, device_hash, expires_at)
-       VALUES ($1, $2, $3, NOW() + INTERVAL '${SESSION_MINUTES} minutes')`,
-      [generateId(), digest(sessionToken), hash],
+      `INSERT INTO admin_sessions (id, token_hash, device_hash, user_id, expires_at)
+       VALUES ($1, $2, $3, $4, NOW() + INTERVAL '${SESSION_MINUTES} minutes')`,
+      [generateId(), digest(sessionToken), hash, admin.userId],
     );
     return sessionToken;
   });
@@ -290,6 +290,13 @@ router.post('/logout', async (req: Request, res: Response) => {
     );
   }
   res.json({ success: true });
+});
+
+// ── GET /offline-public-key ────────────────────────────────────
+// Public verification key for offline unlock approval JWTs. Not a secret.
+router.get('/offline-public-key', async (_req: Request, res: Response) => {
+  const kp = await getOfflineKP();
+  res.json({ publicKeyPem: kp.publicKeyPem });
 });
 
 // ── POST /signup — Create a new admin user (superadmin only) ──

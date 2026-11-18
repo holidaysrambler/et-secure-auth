@@ -17,6 +17,7 @@
  *   POST /api/experience/reset-password         — Set new password
  */
 import { Router, type Request, type Response } from 'express';
+import * as crypto from 'node:crypto';
 import { z } from 'zod';
 import { query, withTransaction } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
@@ -26,6 +27,11 @@ import { issueDeviceApproval, isDeviceTrusted } from '../mfa/deviceApproval.js';
 import { recordFailedAttempt, clearFailedAttempts, isLocked } from '../middleware/security.js';
 
 const router = Router();
+
+class InviteConsumeError extends Error {}
+function inviteDigest(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 // ── Helpers ───────────────────────────────────────────────────
 
@@ -355,6 +361,14 @@ router.post('/sign-up', async (req: Request, res: Response) => {
   }
   const { primaryEmail, username, primaryPhone, password, name } = result.data;
 
+  // Blind self-signup is disabled: every new account must carry a valid invite.
+  const rawInvite = (req.body as { inviteToken?: unknown }).inviteToken;
+  if (typeof rawInvite !== 'string' || !rawInvite.trim()) {
+    res.status(403).json({ error: 'invite_required' });
+    return;
+  }
+  const inviteErr = { error: 'invalid_or_expired_invite' };
+
   // Get password policy from sign-in experience
   const sie = await getSignInExperience();
   const policy = (sie?.password_policy as {
@@ -371,29 +385,45 @@ router.post('/sign-up', async (req: Request, res: Response) => {
   const id = generateId();
   const passwordEncrypted = await hashPassword(password);
 
-  // Auto-assign default roles
-  const defaultRoles = await query<{ id: string }>(
-    `SELECT id FROM roles WHERE is_default = TRUE`,
-  );
-
+  let assignedRole = 'user';
   try {
     await withTransaction(async (client) => {
-      await client.query(
-        `INSERT INTO users (id, username, primary_email, primary_phone, password_encrypted, name)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [id, username ?? null, primaryEmail ?? null, primaryPhone ?? null, passwordEncrypted, name ?? null],
+      // Consume the invite atomically with the account insert. The UPDATE
+      // fails if the token is unknown, revoked, expired or already used up.
+      const consumed = await client.query<{ id: string; role: string; email_hint: string | null }>(
+        `UPDATE signup_invites
+         SET uses = uses + 1
+         WHERE token_hash = $1
+           AND revoked_at IS NULL
+           AND expires_at > NOW()
+           AND uses < max_uses
+         RETURNING id, role, email_hint`,
+        [inviteDigest(rawInvite.trim())],
       );
-      for (const role of defaultRoles) {
+      const inv = consumed.rows[0];
+      if (!inv) throw new InviteConsumeError();
+      assignedRole = inv.role;
+
+      await client.query(
+        `INSERT INTO users (id, username, primary_email, primary_phone, password_encrypted, name, role_names)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, username ?? null, primaryEmail ?? null, primaryPhone ?? null,
+         passwordEncrypted, name ?? null, [assignedRole]],
+      );
+      const roleRow = await client.query<{ id: string }>(
+        `SELECT id FROM roles WHERE name = $1`, [assignedRole],
+      );
+      if (roleRow.rows[0]) {
         await client.query(
           `INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-          [id, role.id],
+          [id, roleRow.rows[0].id],
         );
       }
     });
 
     await writeLog({
       key: 'Interaction.Register.Submit',
-      payload: { identifier: primaryEmail ?? username },
+      payload: { identifier: primaryEmail ?? username, role: assignedRole, viaInvite: true },
       userId: id,
       ip: clientIp(req),
       userAgent: req.headers['user-agent'],
@@ -405,9 +435,14 @@ router.post('/sign-up', async (req: Request, res: Response) => {
       primaryEmail,
       username,
       name,
+      role: assignedRole,
       message: 'Account created successfully',
     });
   } catch (err: unknown) {
+    if (err instanceof InviteConsumeError) {
+      res.status(403).json(inviteErr);
+      return;
+    }
     if ((err as { code?: string }).code === '23505') {
       res.status(409).json({ error: 'identifier_already_exists' });
     } else { throw err; }

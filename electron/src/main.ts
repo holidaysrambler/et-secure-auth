@@ -31,6 +31,43 @@ let consoleWindow: BrowserWindow | null = null;
 let tray:          Tray | null = null;
 let coreProcess:   ChildProcess | null = null;
 
+// ── First-run device setup token ──────────────────────────────
+// Random 256-bit token, persisted encrypted with OS keychain where possible.
+// The renderer reads it through IPC and opens the hosted activation page.
+const SETUP_FILE = 'device-setup-token.enc';
+function setupTokenPath(): string { return path.join(app.getPath('userData'), SETUP_FILE); }
+function loadSetupToken(): string | null {
+  try {
+    const p = setupTokenPath();
+    if (!fs.existsSync(p)) return null;
+    const stored = fs.readFileSync(p, 'utf8');
+    if (stored.startsWith('v1:')) return stored.slice(3);
+    if (safeStorage?.isEncryptionAvailable?.()) return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+    return null;
+  } catch { return null; }
+}
+function saveSetupToken(token: string): void {
+  try {
+    const value = safeStorage?.isEncryptionAvailable?.()
+      ? safeStorage.encryptString(token).toString('base64')
+      : 'v1:' + token;
+    fs.writeFileSync(setupTokenPath(), value, { mode: 0o600 });
+  } catch { /* storage failure — renderer falls back to its own token */ }
+}
+function getOrCreateSetupToken(): { token: string; isNew: boolean } {
+  const existing = loadSetupToken();
+  if (existing) return { token: existing, isNew: false };
+  const token = crypto.randomBytes(32).toString('base64url');
+  saveSetupToken(token);
+  return { token, isNew: true };
+}
+
+ipcMain.handle('get-setup-token', async () => getOrCreateSetupToken().token);
+ipcMain.handle('open-setup-url', async (_event, url: string) => {
+  if (!/^https:\/\/secureauth\.daddyai\.online\/app\/auth\?setup=/.test(url)) return false;
+  try { await shell.openExternal(url); return true; } catch { return false; }
+});
+
 // ── Biometric key store (platform keychain / file fallback) ──
 
 function getBiometricKeyPath(): string {
@@ -377,6 +414,12 @@ app.on('ready', async () => {
   }
   splash.close();
   createMainWindow();
+  const setup = getOrCreateSetupToken();
+  if (setup.isNew) {
+    void shell.openExternal(
+      `https://secureauth.daddyai.online/app/auth?setup=${encodeURIComponent(setup.token)}`,
+    );
+  }
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -39,6 +39,7 @@ if [ ! -d node_modules/typescript ]; then
 fi
 
 echo "==> Web + core build"
+python3 "$ROOT/scripts/embed-offline-key.py"
 npm run build
 
 echo "==> Electron TypeScript"
