@@ -22,6 +22,8 @@ import { z } from 'zod';
 import { query, withTransaction } from '../database/pool.js';
 import { generateId } from '../utils/id.js';
 import { hashPassword, verifyPassword, validatePassword } from '../utils/password.js';
+import { generateSalt, computeVerifier } from '../crypto/srp.js';
+import { emitSecurityEvent } from './zeroKnowledge.js';
 import { writeLog } from './auditLog.js';
 import { issueDeviceApproval, isDeviceTrusted } from '../mfa/deviceApproval.js';
 import { recordFailedAttempt, clearFailedAttempts, isLocked } from '../middleware/security.js';
@@ -139,9 +141,9 @@ router.post('/password', async (req: Request, res: Response) => {
   // Find user by email, username, or phone
   const users = await query<{
     id: string; password_encrypted: string | null; status: string;
-    is_suspended: boolean; name: string | null;
+    is_suspended: boolean; name: string | null; srp_verifier: string | null;
   }>(
-    `SELECT id, password_encrypted, status, is_suspended, name
+    `SELECT id, password_encrypted, status, is_suspended, name, srp_verifier
      FROM users
      WHERE (primary_email = $1 OR username = $1 OR primary_phone = $1)
        AND status = 'active'
@@ -180,6 +182,23 @@ router.post('/password', async (req: Request, res: Response) => {
     });
     res.status(401).json(genericError);
     return;
+  }
+
+  // Hybrid SRP migration: the plaintext password exists here, transiently, and nowhere
+  // else. Compute the verifier from it — NEVER from the stored Argon2 hash.
+  if (!user.srp_verifier) {
+    try {
+      const salt = generateSalt();
+      const verifier = computeVerifier(password, salt);
+      await query(
+        `UPDATE users SET srp_verifier = $1, srp_salt = $2, srp_migrated_at = NOW()
+         WHERE id = $3 AND srp_verifier IS NULL`,
+        [verifier, salt, user.id],
+      );
+      await emitSecurityEvent('srp_migration', { actor: user.id, target: user.id, ip: clientIp(req) });
+    } catch (_) {
+      // Migration must never break a valid password login.
+    }
   }
 
   // ── Device Authorization Gate ───────────────────────────────

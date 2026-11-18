@@ -32,6 +32,7 @@ import { rolesRouter, resourcesRouter } from './routes/roles.js';
 import { organizationsRouter } from './routes/organizations.js';
 import { auditLogRouter } from './routes/auditLog.js';
 import { signInRouter } from './routes/signIn.js';
+import { zeroKnowledgeRouter } from './routes/zeroKnowledge.js';
 import { mfaRouter } from './routes/mfa.js';
 import { adminAuthRouter } from './routes/adminAuth.js';
 import { invitesRouter, inviteExperienceRouter } from './routes/invites.js';
@@ -190,6 +191,7 @@ app.use('/api/integrations/isms', ismsRouter);
 
 // ── Experience API ────────────────────────────────────────────
 app.use('/api/experience/sign-in', strictAuthLimiter(), bruteForceProtection(), signInRouter);
+app.use(zeroKnowledgeRouter);
 app.use('/api/experience/mfa',     strictAuthLimiter(), bruteForceProtection(), mfaRouter);
 app.use('/api/experience',         inviteExperienceRouter);
 app.use('/api/experience/unlock',  unlockRouter);
