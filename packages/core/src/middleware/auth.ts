@@ -57,27 +57,50 @@ export function requireAuth(requiredScopes: string[] = []) {
       return;
     }
 
-    const token = authHeader.slice(7);
-    try {
-      // Admin console sessions are opaque, database-backed, and expire after a short window.
-      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-      const adminSessions = await query<{ expires_at: Date }>(
-        `SELECT expires_at FROM admin_sessions
-         WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
-        [tokenHash],
-      );
-      if (adminSessions[0]) {
-        const adminScopes = ['read:users', 'manage:users', 'read:roles', 'manage:roles', 'read:logs', 'manage:organizations'];
-        if (requiredScopes.some((scope) => !adminScopes.includes(scope))) {
-          res.status(403).json({ error: 'insufficient_scope' });
-          return;
-        }
-        await query(`UPDATE admin_sessions SET last_seen_at = NOW() WHERE token_hash = $1`, [tokenHash]);
-        req.user = { sub: 'admin', scopes: adminScopes, roles: ['admin'] };
-        next();
+  const token = authHeader.slice(7);
+  try {
+    // Admin console sessions are opaque, database-backed, and expire after a short window.
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    // Scopes follow the account's current roles, not the moment the session was
+    // created: a demotion or suspension has to take effect immediately, not at
+    // session expiry. The break-glass env admin has no users row and keeps its
+    // full scope set.
+    const adminSessions = await query<{
+      expires_at: Date; user_id: string | null; role_names: string[] | null; is_suspended: boolean | null;
+    }>(
+      `SELECT s.expires_at, s.user_id, u.role_names, u.is_suspended
+         FROM admin_sessions s
+         LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()`,
+      [tokenHash],
+    );
+    if (adminSessions[0]) {
+      const session = adminSessions[0];
+      const envAdmin = session.user_id === 'env-admin' || session.user_id === null;
+      const roles = envAdmin
+        ? ['superadmin']
+        : (session.role_names ?? []).filter((r) => r === 'superadmin' || r === 'admin');
+      if (!envAdmin && (session.is_suspended || roles.length === 0)) {
+        // The account lost its admin role (or was suspended) while signed in.
+        // Revoke now so the session cannot outlive the decision.
+        await query(`UPDATE admin_sessions SET revoked_at = NOW() WHERE token_hash = $1`, [tokenHash]);
+        res.status(401).json({
+          error: 'session_revoked',
+          error_description: 'This account no longer holds an admin role',
+        });
         return;
       }
-
+      const adminScopes = ['read:users', 'manage:users', 'read:roles', 'manage:roles', 'read:logs', 'manage:organizations'];
+      const scopes = roles.includes('superadmin') ? [...adminScopes, 'manage:deploy'] : adminScopes;
+      if (requiredScopes.some((scope) => !scopes.includes(scope))) {
+        res.status(403).json({ error: 'insufficient_scope' });
+        return;
+      }
+      await query(`UPDATE admin_sessions SET last_seen_at = NOW() WHERE token_hash = $1`, [tokenHash]);
+      req.user = { sub: 'admin', scopes, roles };
+      next();
+      return;
+    }
       const { payload } = await jwtVerify<JWTPayload>(token, JWKS, {
         issuer: ISSUER,
         audience: AUDIENCE,
