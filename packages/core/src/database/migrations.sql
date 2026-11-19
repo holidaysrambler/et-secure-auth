@@ -569,3 +569,63 @@ CREATE TABLE IF NOT EXISTS unlock_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_unlock_requests_status ON unlock_requests(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_unlock_requests_user ON unlock_requests(user_id, created_at);
+
+-- ── Zero-knowledge / Watchtower hardening ───────────────────────────────────
+-- Idempotent: safe to re-run through `npm run db:migrate` on an existing DB.
+
+-- 1. Persistent lockout. The in-memory counters in middleware/security.ts reset
+--    on restart; these columns make a brute-force lock survive one.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_auth_count INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_users_locked_until ON users(locked_until) WHERE locked_until IS NOT NULL;
+
+-- 2. Watchtower must be append-only. A trigger is used rather than GRANT because
+--    the application connects as the table owner, for whom REVOKE is a no-op.
+CREATE OR REPLACE FUNCTION security_events_append_only() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'security_events is append-only (attempted %)', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS security_events_no_rewrite ON security_events;
+CREATE TRIGGER security_events_no_rewrite
+  BEFORE UPDATE OR DELETE ON security_events
+  FOR EACH ROW EXECUTE FUNCTION security_events_append_only();
+
+DROP TRIGGER IF EXISTS security_events_no_truncate ON security_events;
+CREATE TRIGGER security_events_no_truncate
+  BEFORE TRUNCATE ON security_events
+  FOR EACH STATEMENT EXECUTE FUNCTION security_events_append_only();
+
+-- 3. Device trust. A row is only an enrolled public key plus a fingerprint;
+--    the private half never leaves the platform keystore.
+CREATE TABLE IF NOT EXISTS device_registrations (
+  id                  VARCHAR(21)  PRIMARY KEY,
+  user_id             VARCHAR(21)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_id           VARCHAR(128) NOT NULL,
+  device_label        VARCHAR(256),
+  platform            VARCHAR(16)  NOT NULL
+                      CHECK (platform IN ('android','ios','windows','linux','macos','web')),
+  public_key_spki_b64 TEXT         NOT NULL,
+  device_hash         VARCHAR(64)  NOT NULL,
+  status              VARCHAR(16)  NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending','approved','rejected','revoked')),
+  mfa_method          VARCHAR(32),
+  approved_by         VARCHAR(64),
+  approved_at         TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  revoked_at          TIMESTAMPTZ,
+  UNIQUE(user_id, device_id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_registrations_status
+  ON device_registrations(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_device_registrations_user
+  ON device_registrations(user_id, status);
+
+-- 4. Lookups used on every auth and recovery request.
+CREATE INDEX IF NOT EXISTS idx_security_events_at    ON security_events(at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_events_actor ON security_events(actor, at DESC);
+CREATE INDEX IF NOT EXISTS idx_emergency_kits_user   ON emergency_kits(user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_emergency_codes_kit   ON emergency_kit_codes(kit_id) WHERE used_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_agent_tokens_expiry   ON agent_tokens(expires_at);
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_user   ON admin_sessions(user_id, expires_at) WHERE revoked_at IS NULL;
