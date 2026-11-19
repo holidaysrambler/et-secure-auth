@@ -443,7 +443,7 @@ router.post('/api/auth/device/register', strictAuthLimiter(), async (req: Authen
   await query(
     `INSERT INTO device_registrations
        (id, user_id, device_id, device_label, platform, public_key_spki_b64, device_hash, status, mfa_method, approved_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $8 = 'approved' THEN NOW() ELSE NULL END)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text,$9::text,$10)
      ON CONFLICT (user_id, device_id) DO UPDATE
        SET device_label = EXCLUDED.device_label,
            public_key_spki_b64 = EXCLUDED.public_key_spki_b64,
@@ -452,6 +452,7 @@ router.post('/api/auth/device/register', strictAuthLimiter(), async (req: Authen
       id, userId, parsed.data.deviceId, parsed.data.deviceLabel ?? null,
       parsed.data.platform, parsed.data.publicKeySpkiB64,
       parsed.data.deviceHash.toLowerCase(), status, hasFactor ? 'second_factor' : 'first_device',
+      firstDevice ? new Date() : null,
     ],
   );
   await emit(firstDevice ? 'new_device' : 'new_device_pending', {
@@ -477,36 +478,45 @@ router.post('/api/auth/device/approve', requireAuth(['manage:users']), async (re
   if (!device) { res.status(404).json({ error: 'not_found' }); return; }
   if (device.status !== 'pending') { res.status(409).json({ error: 'already_' + device.status }); return; }
 
-  // Approval must come from a *different, already trusted* device of the same
-  // account — approving from the device being enrolled would defeat the point.
-  const approver = await query<{ id: string; role_names: string[]; mfa_verified_at: string | null }>(
-    `SELECT id, role_names, mfa_verified_at FROM users WHERE id = $1`, [device.user_id],
-  );
-  const approverUser = approver[0];
-  if (!approverUser) { res.status(404).json({ error: 'not_found' }); return; }
-  const sameAccount = (await resolveUserId(req)) === device.user_id;
-  if (sameAccount) {
+  // Approval must come from somewhere the account already trusts: either an
+  // approved device of the same user, or a superadmin operating the console.
+  // An admin session on an unregistered device cannot wave a device through.
+  const actor = await resolveUserId(req);
+  const actorRoles = req.user?.roles ?? [];
+  if (!actorRoles.includes('superadmin')) {
     const auth = req.headers['authorization'];
-    const hash = typeof auth === 'string' && auth.startsWith('Bearer ')
+    const sessionHash = typeof auth === 'string' && auth.startsWith('Bearer ')
       ? tokenHash(auth.slice(7)) : '';
     const current = await query<{ device_hash: string }>(
-      `SELECT device_hash FROM admin_sessions WHERE token_hash = $1`, [hash],
+      `SELECT device_hash FROM admin_sessions WHERE token_hash = $1`, [sessionHash],
     );
-    if (current[0]?.device_hash === device.device_hash) {
-      res.status(409).json({ error: 'approve_from_existing_device' }); return;
+    const trustedDevice = current[0]?.device_hash
+      ? await query<{ one: number }>(
+          `SELECT 1 AS one FROM device_registrations
+           WHERE user_id = $1 AND device_hash = $2 AND status = 'approved' AND revoked_at IS NULL`,
+          [device.user_id, current[0].device_hash],
+        )
+      : [];
+    if (trustedDevice.length === 0) {
+      await emit('device_approve_rejected', {
+        actor, target: device.device_id, ip,
+        severity: 'warn', detail: { reason: 'untrusted_approver_device' },
+      });
+      res.status(403).json({ error: 'approval_from_untrusted_device' }); return;
     }
   }
 
   const approved = parsed.data.decision === 'approve';
   await query(
     `UPDATE device_registrations
-     SET status = $1, approved_by = $2, approved_at = CASE WHEN $1 = 'approved' THEN NOW() ELSE NULL END,
-         revoked_at = CASE WHEN $1 = 'rejected' THEN NOW() ELSE NULL END
+     SET status = $1::text, approved_by = $2,
+         approved_at = CASE WHEN $1::text = 'approved' THEN NOW() ELSE NULL END,
+         revoked_at = CASE WHEN $1::text = 'rejected' THEN NOW() ELSE NULL END
      WHERE id = $3`,
-    [approved ? 'approved' : 'rejected', await resolveUserId(req), device.id],
+    [approved ? 'approved' : 'rejected', actor, device.id],
   );
   await emit(approved ? 'device_approved' : 'device_rejected', {
-    actor: await resolveUserId(req), target: device.device_id, ip,
+    actor, target: device.device_id, ip,
     severity: approved ? 'info' : 'warn',
   });
   res.json({ ok: true, status: approved ? 'approved' : 'rejected' });
