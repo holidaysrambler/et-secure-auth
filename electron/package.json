@@ -1,6 +1,6 @@
 {
   "name": "engineerstech-secureauth-desktop",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "SecureAuth Desktop \u2014 MFA/2FA Identity Platform",
   "main": "dist/main.js",
   "private": true,
