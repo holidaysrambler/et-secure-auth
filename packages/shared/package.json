@@ -1,6 +1,6 @@
 {
   "name": "@secure-auth/shared",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "SecureAuth shared utilities",
   "type": "module",
   "main": "dist/index.js",

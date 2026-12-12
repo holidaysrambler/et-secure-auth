@@ -1,6 +1,6 @@
 {
   "name": "@secure-auth/schemas",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "SecureAuth shared TypeScript types, Zod API contracts and database schemas",
   "type": "module",
   "main": "dist/index.js",
